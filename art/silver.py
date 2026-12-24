@@ -1,21 +1,24 @@
 #!/usr/bin/env python3
-"""Makes the silver faceplate (Panasonic DFX888) out of two photographs of it, one with its lights bright.
+"""Makes the silver faceplate (Panasonic DFX888): the unlit face, its lights, and its keys pressed.
 
-Units: the 1848x560 grid of both photographs, which are already straightened to match each other.
+Units: a 1848x560 grid. The face is in silver_face.py and the display in silver_display.py.
 """
 import io, subprocess
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter, median_filter
+from scipy.ndimage import gaussian_filter
 from silver_display import dark_parts, steady_parts, write_shapes
+from silver_face import DEFS, face, lens, lights
 
 HERE = Path(__file__).parent
 OUT = HERE.parent / "ui" / "silver"
 W, H = 1848, 560
-FACE = "M57 80Q57 45 92 45H1750Q1784 45 1784 80L1771 519H72Q60 519 60 508Z"  # what is seen inside the trim
 GLASS = (521, 157, 1537, 361)  # the display's window
-RIM = "M430 172Q560 172 648 226Q716 268 706 312Q694 352 640 380"  # edge of the lens over its left end
+# How the outer frame shades from its outer edge to the inner one: at the top, the sides and the bottom.
+TOP = [150, 214, 236, 226, 205, 188, 176, 168, 150, 96]
+SIDE = [70, 118, 152, 160, 158, 152, 147, 142, 126, 78]
+BOTTOM = [44, 84, 118, 132, 136, 140, 148, 162, 168, 120]
 KEYS = {
     "band": "M316 131Q318 124 326 121Q370 99 424 95Q433 95 437 102L455 135Q440 143 410 147L343 165Q336 166 331 161Z",
     "src": "M377 452Q381 446 389 446L490 455L481 499Q478 507 468 507Q410 505 365 484Q358 480 361 474Z",
@@ -36,14 +39,14 @@ KEYS = {
 }
 
 def drawn(body, blur=0.0, mode="L"):
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}">{body}</svg>'
-    png = subprocess.run(["rsvg-convert"], input=svg.encode(), capture_output=True, check=True).stdout
-    im = Image.open(io.BytesIO(png))
-    a = np.asarray(im.convert("RGBA"), float)
-    return gaussian_filter(a[..., 3], blur) / 255 if mode == "L" else a
-
-def shape(path, blur=.6):
-    return drawn(f'<path d="{path}"/>', blur)
+    """A drawing's opacity, or all of it; drawn twice as large and shrunk, for smooth edges."""
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{2 * W}" height="{2 * H}"><defs>{DEFS}</defs>{body}</svg>'
+    png = subprocess.run(["rsvg-convert", "--unlimited"], input=svg.encode(), capture_output=True, check=True).stdout
+    # Shrunk with the colours weighted by their opacity.
+    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBa").resize((W, H), Image.BOX), float)
+    if mode == "L":
+        return gaussian_filter(a[..., 3], blur) / 255
+    return np.dstack([a[..., :3] * 255 / np.maximum(a[..., 3:], 1), a[..., 3]])
 
 def step(v, lo, hi):
     t = ((v - lo) / (hi - lo)).clip(0, 1)
@@ -52,61 +55,32 @@ def step(v, lo, hi):
 def mix(a, b, t):
     return a + (b - a) * t[..., None]
 
-def trim(photo):
-    """The outer frame, without the scratches: its shading comes from the photograph, along each side."""
-    def rounded(x0, y0, x1, y1, r):
-        yy, xx = np.mgrid[0:H, 0:W] + .5
-        qx, qy = np.abs(xx - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(yy - (y0 + y1) / 2) - (y1 - y0) / 2 + r
-        return np.hypot(qx.clip(0), qy.clip(0)) + np.minimum(np.maximum(qx, qy), 0) - r
-    outer, inner = -rounded(0, 0, W, H, 40), rounded(55, 42, 1787, 524, 32)
-    t = (outer / (outer + inner.clip(0)).clip(1e-6)).clip(0, 1)
-    grey = photo.mean(2)
-    at = np.linspace(0, 1, 40)
-    top = np.interp(at, np.linspace(0, 1, 38), np.median(grey[5:43, 350:1450], 1))
-    side = np.interp(at, np.linspace(0, 1, 48), np.median(grey[170:420, 6:54], 0))
-    top, side = (gaussian_filter(v, 2) for v in (top, side))
-    bottom = np.interp(at, [0, .12, .4, .8, 1], [58, 96, 150, 128, 92])
+def over(under, picture):
+    return mix(under, picture[..., :3], picture[..., 3] / 255)
+
+def rounded(x0, y0, x1, y1, r):
+    """Distance to the edge of a rounded box, positive inside."""
     yy, xx = np.mgrid[0:H, 0:W] + .5
-    dx, dy = np.minimum(xx, W - xx) / 55, np.where(yy < H / 2, yy / 42, (H - yy) / 36)
-    w = step(dx - dy, -.45, .45)
-    level = np.interp(t, at, side) * (1 - w) + np.where(yy < H / 2, np.interp(t, at, top) * .93, np.interp(t, at, bottom)) * w
-    level *= 1.06 - .16 * yy / H
-    grain = gaussian_filter(np.random.default_rng(8).normal(size=(H, W)), .7) * 7
-    rgb = (level + grain)[..., None] * [1, .99, .985]
-    return rgb, (.5 + outer).clip(0, 1), (.5 + inner).clip(0, 1)
+    qx, qy = np.abs(xx - (x0 + x1) / 2) - (x1 - x0) / 2 + r, np.abs(yy - (y0 + y1) / 2) - (y1 - y0) / 2 + r
+    return r - np.hypot(qx.clip(0), qy.clip(0)) - np.minimum(np.maximum(qx, qy), 0)
 
-def clean(photo, lit):
-    """The face in neutral light: no green table in the metal, no scratches in the glass."""
-    r, g, b = (photo[..., i] for i in range(3))
-    grey = photo @ [.32, .5, .18]
-    blue = step(gaussian_filter(b - np.maximum(g, r) * 1.0, .8), 6, 30)
-    # The glass is a dark navy throughout.
-    dark = 1 - step(gaussian_filter(grey, 6), 45, 75)
-    blue = np.maximum(blue, dark * step(gaussian_filter(b - g, 4), -2, 8))
-    metal = grey[..., None] * [1.0, .99, .985]
-    face = mix(metal, photo, blue)
-    # The flash burnt the brightest metal; the other photograph did not.
-    burnt = step(gaussian_filter(grey, 3), 205, 250) * (1 - blue)
-    other = gaussian_filter((lit @ [.32, .5, .18]), 1.2)
-    return mix(face, (np.minimum(grey, 252) * .45 + np.minimum(other, 225) * .5)[..., None] * [1, .99, .985], burnt)
+def grain(seed, size, depth):
+    noise = gaussian_filter(np.random.default_rng(seed).normal(size=(H, W)), size)
+    return noise / noise.std() * depth
 
-def glass(face):
-    """An empty window: its tone, and the edge of the lens."""
-    l, t, r, b = GLASS
-    out = face.copy()
-    for x0, y0, x1, y1 in ((1545, 170, 1640, 385), (1640, 262, 1700, 318), (1625, 390, 1755, 470), (1600, 170, 1650, 340), (1585, 66, 1618, 100)):
-        part = out[y0:y1, x0:x1]
-        smooth = median_filter(part, (15, 15, 1)) if y0 > 100 else np.median(part, 1, keepdims=True).repeat(x1 - x0, 1)
-        smooth = gaussian_filter(smooth, (3 if y0 > 100 else 0, 3, 0))
-        yy, xx = np.mgrid[0:y1 - y0, 0:x1 - x0]
-        e = step(np.minimum.reduce([yy, xx, y1 - y0 - 1 - yy, x1 - x0 - 1 - xx]).astype(float), 0, 9)
-        out[y0:y1, x0:x1] = mix(part, smooth, e)
-    window = drawn(f'<rect x="{l}" y="{t}" width="{r - l}" height="{b - t}" rx="3"/>', .8)
-    yy = np.mgrid[0:H, 0:W][0]
-    tone = np.array([11, 12, 16.]) + (yy[..., None] - t) / (b - t) * [-3, -3, -3]
-    out = mix(out, tone, window)
-    rim = drawn(f'<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="430" y1="170" x2="712" y2="330"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".6" stop-color="#fff" stop-opacity=".3"/><stop offset="1" stop-color="#fff" stop-opacity=".14"/></linearGradient></defs><path d="{RIM}" fill="none" stroke="url(#g)" stroke-width="2"/>', .5)
-    return mix(out, np.array([225, 225, 235.]), rim * window)
+def trim():
+    """The outer frame: its colour, its shape and the hole in it."""
+    outer, inner = rounded(0, 0, W, H, 40), -rounded(53, 41, 1791, 525, 34)
+    t = (outer / (outer + inner.clip(0)).clip(1e-6)).clip(0, 1)
+    at = np.linspace(0, 1, len(TOP))
+    yy, xx = np.mgrid[0:H, 0:W] + .5
+    upper = yy < H / 2
+    dx, dy = np.minimum(xx, W - xx) / 53, np.where(upper, yy / 41, (H - yy) / 35)
+    # Each side's shade turns into the next one's around the corner.
+    w = step(dx - dy, -.9, .9)
+    level = np.interp(t, at, SIDE) * (1 - w) + np.where(upper, np.interp(t, at, TOP), np.interp(t, at, BOTTOM)) * w
+    level = gaussian_filter(level, 1.2) * (1.05 - .12 * yy / H) + grain(8, .6, 3.2)
+    return level[..., None] * [1, .993, .985], (.5 + outer).clip(0, 1), (.5 + inner).clip(0, 1)
 
 def save(name, rgb, alpha):
     rgb = np.where(alpha[..., None] > 0, rgb, 0)
@@ -119,53 +93,36 @@ def save(name, rgb, alpha):
 
 def main():
     OUT.mkdir(exist_ok=True)
-    photo, lit = (np.asarray(Image.open(HERE / f).convert("RGB"), float) for f in ("silver-photo.jpeg", "silver-lit.jpeg"))
-    frame, edge, hole = trim(photo)
-    face = glass(clean(photo, lit))
-    keys = [shape(KEYS[k], 1) for k in ("band", "src", "ta", "af")]
-    # Unlit, the blue keys are only blue plastic.
-    unlit = face.copy()
-    b = step(face[..., 2] - np.maximum(face[..., 0], face[..., 1]), 4, 26)
-    grey = (face @ [.3, .5, .2])[..., None]
-    unlit = mix(unlit, grey * [.50, .60, .86], b * .8)
-    inside = shape(FACE, .9)
-    ground = np.full((H, W, 3), 7.)
-    off = mix(mix(ground, unlit, inside), frame, hole)
-    dark = drawn(dark_parts(), 0, "RGBA")
-    off = mix(off, dark[..., :3], dark[..., 3] / 255 * .5)
+    frame, edge, solid = trim()
+    unlit = over(np.zeros((H, W, 3)), drawn(face(), mode="RGBA"))
+    # The metal has a fine grain; the glass and the keys do not.
+    light, colour = unlit.max(2), unlit.max(2) - unlit.min(2)
+    metal = step(gaussian_filter(light, 1), 95, 130) * (1 - step(gaussian_filter(colour, 1), 14, 30))
+    unlit = unlit + (grain(3, .55, 2.6) * metal)[..., None]
+    l, t, r, b = GLASS
+    for x0, y0, x1, y1, tone, a in ((l - 2, t - 2, r + 2, b + 2, (30, 34, 52), .9), (l, t, r, b, (7, 8, 12), 1)):
+        window = drawn(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="3"/>', .4)
+        unlit = mix(unlit, np.array(tone, float), window * a)
+    unlit = over(unlit, drawn(lens(), mode="RGBA"))
+    unlit = mix(unlit, frame, solid)
+    dark = drawn(dark_parts(), mode="RGBA"); dark[..., 3] *= .5
+    off = over(unlit, dark)
     save("off", off, edge)
 
-    # The light: where the bright photograph is bluer than the other one, plus its lit legends.
-    sat = lit[..., 2] - np.minimum(lit[..., 0], lit[..., 1])
-    glow = step(gaussian_filter(sat, 1.2), 26, 95)
-    glow[:, 1800:] = 0; glow[522:] = 0; glow[:47] = 0
-    glow = np.maximum.reduce([glow] + [k for k in keys])
-    legends = np.zeros((H, W))
-    for x0, y0, x1, y1 in ((290, 250, 412, 340), (155, 212, 222, 415), (275, 440, 325, 475)):
-        part = lit[y0:y1, x0:x1].min(2)
-        legends[y0:y1, x0:x1] = step(part, 120, 190)
-    glow = np.maximum(glow, legends * .9)
-    window = drawn(f'<rect x="{GLASS[0]}" y="{GLASS[1]}" width="{GLASS[2] - GLASS[0]}" height="{GLASS[3] - GLASS[1]}"/>', 1)
-    glow *= 1 - window
-    light = lit * 1.08
-    # The keys' names are sharper in the large photograph.
-    fine = grey[..., 0] - gaussian_filter(grey[..., 0], 5)
-    names = np.maximum.reduce(keys)
-    light = light + (-np.abs(fine) * 1.3 * names)[..., None]
-    alpha = glow * inside
-    steady = drawn(steady_parts(), 0, "RGBA")
-    a = steady[..., 3] / 255
-    total = a + alpha * (1 - a)
-    rgb = (steady[..., :3] * a[..., None] + light * (alpha * (1 - a))[..., None]) / np.maximum(total, 1e-6)[..., None]
+    glow, steady = drawn(lights(), mode="RGBA"), drawn(steady_parts(), mode="RGBA")
+    glow[..., 3] *= 1 - solid
+    a, g = steady[..., 3] / 255, glow[..., 3] / 255
+    total = a + g * (1 - a)
+    rgb = (steady[..., :3] * a[..., None] + glow[..., :3] * (g * (1 - a))[..., None]) / np.maximum(total, 1e-6)[..., None]
     save("lit", rgb, total)
 
+    whole = mix(off, rgb, total)
     hot = drawn("".join(f'<path d="{p}"/>' for p in KEYS.values()), 1.4)
     # The two halves of the volume key fade into each other.
     yy, xx = np.mgrid[0:H, 0:W]
     rocker = (xx < 262) & (yy < 440)
     hot = np.where(rocker, hot * np.where(yy < 281, step(281.0 - yy, 0, 45), step(yy - 281.0, 0, 45)), hot)
-    save("hot", face * 1.25 + 40, hot)
-    whole = mix(off, rgb, total)
+    save("hot", whole * 1.15 + 38, hot)
     Image.fromarray(np.dstack([whole, edge * 255]).round().clip(0, 255).astype("uint8"), "RGBA").resize((480, round(480 * H / W)), Image.LANCZOS).save(OUT / "thumb.png", optimize=True)
     write_shapes()
 

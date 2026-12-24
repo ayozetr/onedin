@@ -28,12 +28,11 @@ Open the AppImage and press the radio's buttons.
 ## Credits
 
 The Pioneer name and logo, the photograph of the DEH-P7600MP and its animations
-belong to Pioneer. The Panasonic name and logo belong to Panasonic, and the
-photographs of the DFX888 to their author. OneDIN is a fan project, not
-affiliated with either company.
+belong to Pioneer. The Panasonic name and logo belong to Panasonic. OneDIN is a
+fan project, not affiliated with either company.
 
 Inspired by [Carozerra](https://github.com/youxufkhan/carozerra), which worked
-out the format of the animations. Fonts: Michroma, Barlow Condensed and Open
-Sans (SIL OFL).
+out the format of the animations. Fonts: Michroma, Barlow Condensed, Open
+Sans and Liberation Sans (SIL OFL).
 
 The code is [GPL-3.0-or-later](LICENSE).

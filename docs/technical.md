@@ -37,7 +37,7 @@ The results are in the repository, so this is only needed to change them.
 | `art/red.py` | `ui/red`, `ui/red_keys.slint`, `src/ui/segments.rs` | fontTools |
 | `art/dash.py` | `ui/dash`, `ui/red/off.png`, `ui/red/thumb.png` | fontTools, rsvg-convert, ImageMagick |
 | `art/blue.py` | `ui/blue`, from a photograph | rsvg-convert, NumPy, Pillow |
-| `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs`, from two photographs | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
+| `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
 ## The blue radio's display
 
@@ -46,8 +46,9 @@ file is a 20-byte header followed by a gzipped tar with one tall BMP, its frames
 stacked. The clips called `meter` hold one frame per sound level, for the left
 channel and then the right one.
 
-## The silver radio's display
+## The silver radio
 
-It is drawn as outlines measured on the photographs. Eight band-pass filters
+The faceplate (`art/silver_face.py`) is a drawing traced over photographs of a
+real one. The display (`art/silver_display.py`) is drawn as outlines measured on the photographs. Eight band-pass filters
 between 60 Hz and 14 kHz listen to the music before the volume and the
 equaliser, and move the bars.

@@ -6,7 +6,7 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const FRAME_SAMPLES: usize = FRAME_BYTES / 2;
 const SILENT: f32 = 0.0;
@@ -102,7 +102,12 @@ fn reads_every_sample_once() {
     let out = all(&mut reader);
     assert_eq!(out.len(), 63 * FRAME_SAMPLES);
     assert_eq!(numbers(&out), (100..163).collect::<Vec<_>>());
-    assert!(reader.is_fetched());
+    // The thread may need a moment more to end than its last block to arrive.
+    let start = Instant::now();
+    while !reader.is_fetched() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        std::thread::yield_now();
+    }
 }
 
 #[test]

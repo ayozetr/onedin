@@ -932,10 +932,10 @@ mod tests {
         r.run.handle(disc(3, true));
         let log = r.log();
         let at = log.iter().position(|l| l == "stop").expect("the USB song is put aside");
-        assert!(log[at..].contains(&"play cdda:dev/sr0/1 0".into()), "{log:?}");
+        assert!(log[at..].contains(&"play cdda:/dev/sr0/1 0".into()), "{log:?}");
         assert_eq!((r.text().as_str(), r.run.display().source), ("TRACK 1", Source::Cd));
         assert!(r.run.display().playing);
-        assert_eq!(r.press(Button::Next)[0], "play cdda:dev/sr0/2 0");
+        assert_eq!(r.press(Button::Next)[0], "play cdda:/dev/sr0/2 0");
         assert_eq!(r.text(), "TRACK 2");
         // The keys act on the disc, and scans of the music folder change nothing.
         let m = r.dir.path().join("m");
@@ -964,7 +964,7 @@ mod tests {
         assert_eq!(r.text(), "LOADING");
         r.out.take();
         r.run.handle(disc(2, true));
-        assert!(r.log().contains(&"play cdda:dev/sr0/1 0".into()));
+        assert!(r.log().contains(&"play cdda:/dev/sr0/1 0".into()));
     }
 
     #[test]
@@ -975,7 +975,7 @@ mod tests {
         r.press(Button::Eject);
         r.run.handle(Message::Drive(Drive::Stuck));
         assert_eq!(r.run.display().text, "EJECT ERROR");
-        assert_eq!(r.press(Button::Num(4))[0], "play cdda:dev/sr0/1 9");
+        assert_eq!(r.press(Button::Num(4))[0], "play cdda:/dev/sr0/1 9");
     }
 
     #[test]
@@ -987,7 +987,7 @@ mod tests {
         let mut r = rig(&ABC, Saved { source: Source::Cd, ..Saved::default() }, "");
         assert!(!r.log().iter().any(|l| l.starts_with("play ")));
         r.run.handle(disc(2, false));
-        assert!(r.log().contains(&"play cdda:dev/sr0/1 0".into()));
+        assert!(r.log().contains(&"play cdda:/dev/sr0/1 0".into()));
     }
 
     #[test]

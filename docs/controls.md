@@ -5,6 +5,8 @@ F1 shows these in the app, for the radio that is fitted.
 ## All radios
 
 - **V** switches between the radio alone and the dashboard.
+- **N**, or a click on the heater knobs, turns day into night in the dashboard,
+  and back.
 - **R**, or a click on the tray, removes the radio or fits another.
 - **E** chooses the music folder.
 - **M** mutes, and mutes no more.

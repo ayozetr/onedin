@@ -1,8 +1,11 @@
+import { Shade } from "shade.slint";
+
 // One key of the faceplate: unlit, lit and pressed artwork stacked in place.
 export component Key inherits Rectangle {
     in property <string> id;
     in property <length> u;
     in property <float> light;
+    in property <float> gloom;
     in property <bool> down;
     in property <float> box-x;
     in property <float> box-y;
@@ -25,6 +28,7 @@ export component Key inherits Rectangle {
     accessible-label: root.id;
 
     Image { y: root.sink; width: 100%; height: 100%; source: root.off; }
+    Shade { gloom: root.gloom; y: root.sink; width: 100%; height: 100%; source: root.off; }
     Image {
         y: root.sink; width: 100%; height: 100%; source: root.on;
         opacity: root.light;

@@ -305,7 +305,7 @@ NAMES = dict(src="src", phone="phone", band="band", eject="eject", search="searc
 
 def write_slint():
     keys = "\n".join(f'''    Key {{
-        id: "{NAMES[id]}"; u: root.u; light: root.light; down: root.down == "{NAMES[id]}";
+        id: "{NAMES[id]}"; u: root.u; light: root.light; gloom: root.gloom; down: root.down == "{NAMES[id]}";
         box-x: {x:g}; box-y: {y:g}; box-w: {w:g}; box-h: {h:g};
         off: @image-url("red/{id}-off.svg"); on: @image-url("red/{id}.svg"); hot: @image-url("red/{id}-hot.svg");
         pressed => {{ root.key-down("{NAMES[id]}"); }}
@@ -317,6 +317,7 @@ import {{ Key }} from "key.slint";
 export component RedKeys inherits Rectangle {{
     in property <length> u;
     in property <float> light;
+    in property <float> gloom;
     in property <string> down;
     callback key-down(string);
     callback key-up(string);

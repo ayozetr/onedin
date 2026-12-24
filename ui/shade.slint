@@ -1,0 +1,7 @@
+/// Night falling on a picture: the same picture again, in black. It goes under the lights.
+export component Shade inherits Image {
+    in property <float> gloom;
+    colorize: #05070c;
+    opacity: root.gloom;
+    visible: root.gloom > 0;
+}

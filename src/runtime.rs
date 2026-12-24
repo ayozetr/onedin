@@ -62,6 +62,7 @@ pub enum Message {
     Pattern(u8),
     /// What the chrome faceplate shows behind the text.
     Scene(u8),
+    Night(bool),
     /// The faceplate that is now in the slot.
     Fitted(Model),
 }
@@ -196,6 +197,10 @@ impl<O: Output> Runtime<O> {
             Message::Screen(layout, clip) => (self.state.layout, self.state.clip) = (layout, Some(clip)),
             Message::Pattern(pattern) => self.state.pattern = pattern,
             Message::Scene(scene) => self.state.scene = scene,
+            Message::Night(night) => {
+                self.state.night = night;
+                self.save();
+            }
             Message::Fitted(model) => {
                 self.state.model = model;
                 self.input(Input::Face(model.make()));
@@ -735,6 +740,16 @@ mod tests {
         assert!(!run.display().on && orders.try_recv().is_err());
         run.handle(Message::Input(Input::Power));
         assert!(!run.display().on);
+    }
+
+    #[test]
+    fn remembers_the_night() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        let kept = |r: &Rig| state::load(&r.dir.path().join("state.toml")).night;
+        r.run.handle(Message::Night(true));
+        assert!(kept(&r));
+        r.run.handle(Message::Night(false));
+        assert!(!kept(&r));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 // The silver faceplate, drawn by art/silver.py. `u` is one unit of its 1848x560 grid.
 import { Pressed } from "pressed.slint";
+import { Shade } from "shade.slint";
 import { Marks } from "silver_marks.slint";
 
 component Mark inherits Path {
@@ -11,6 +12,7 @@ component Mark inherits Path {
 export component SilverFace inherits Rectangle {
     in property <length> u;
     in property <float> light;
+    in property <float> gloom;
     in property <string> down;
     // The lit outlines, by colour.
     in property <string> text;
@@ -32,6 +34,7 @@ export component SilverFace inherits Rectangle {
 
     width: 1848 * root.u; height: 560 * root.u;
     Image { width: 100%; height: 100%; source: root.fine ? @image-url("silver/off.png") : @image-url("silver/off-small.png"); }
+    Shade { gloom: root.gloom; width: 100%; height: 100%; source: root.fine ? @image-url("silver/off.png") : @image-url("silver/off-small.png"); }
     WindowMoveArea {
         width: 100%; height: 100%;
         TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }

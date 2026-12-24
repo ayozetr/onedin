@@ -30,6 +30,8 @@ const SLOW_FRAME: Duration = Duration::from_millis(55);
 /// A volume key held down waits this many beats, then turns the volume at each one.
 const BEAT: Duration = Duration::from_millis(100);
 const BEATS: u32 = 4;
+/// From day to night, or back.
+const SUNSET: Duration = Duration::from_millis(4200);
 /// How long the last save may take before the window closes anyway.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The faceplates to choose from, in the order they are listed.
@@ -139,6 +141,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     shape.set_model(&app, stored.model);
     shape.set_view(&app, stored.view);
     app.set_fitted(stored.model != Model::None);
+    app.set_night(stored.night);
     app.set_help(first_time);
 
     let (tx, rx) = channel::<Message>();
@@ -505,6 +508,12 @@ fn gestures(
                 }
                 return true;
             }
+            if text.eq_ignore_ascii_case("n") {
+                if !repeat && shape.view.get() == View::Dashboard {
+                    app.invoke_turn_hour();
+                }
+                return true;
+            }
             for (key, steps) in [(slint::platform::Key::UpArrow, 1), (slint::platform::Key::DownArrow, -1)] {
                 if is(key) {
                     dial.borrow_mut().turn(steps);
@@ -578,6 +587,16 @@ fn faces(app: &App, tx: &Sender<Message>, engine: Arc<Engine>, shape: &Rc<Shape>
                 app.set_picked(index(model.get()));
                 app.set_picker(true);
             }
+        });
+    }
+    {
+        let (weak, tx) = (app.as_weak(), tx.clone());
+        app.on_turn_hour(move || {
+            let app = weak.unwrap();
+            let night = !app.get_night();
+            app.set_sunset(SUNSET.as_millis() as i64);
+            app.set_night(night);
+            let _ = tx.send(Message::Night(night));
         });
     }
     let (weak, tx, shape) = (app.as_weak(), tx.clone(), shape.clone());
@@ -786,7 +805,7 @@ const BLUE_ES: (Rows, Rows) = (
         ("1-6 en Spotify", "Abrir una lista"),
         ("1-6 mantenido", "Guardar el enlace copiado (Spotify)"),
         ("Espacio", "Pausa"),
-        ("V", "Cambiar entre radio y salpicadero"),
+        ("V,  N", "Radio o salpicadero; día o noche"),
         ("R  (bandeja)", "Quitar o cambiar la radio"),
     ],
 );
@@ -815,7 +834,7 @@ const BLUE_EN: (Rows, Rows) = (
         ("1-6 on Spotify", "Open a playlist"),
         ("1-6, held", "Store the copied link (Spotify)"),
         ("Space", "Pause"),
-        ("V", "Switch between radio and dashboard"),
+        ("V,  N", "Radio or dashboard; day or night"),
         ("R  (tray)", "Remove or change the radio"),
     ],
 );
@@ -844,7 +863,7 @@ const SILVER_ES: (Rows, Rows) = (
         ("BAND  (B)", "Spotify: listas o funciones en 1-6"),
         ("1-6 con listas", "Abrir una lista. Mantener: guardar"),
         ("AF mantenido", "Atenuar la luz"),
-        ("V", "Cambiar entre radio y salpicadero"),
+        ("V,  N", "Radio o salpicadero; día o noche"),
         ("R  (bandeja)", "Quitar o cambiar la radio"),
     ],
 );
@@ -873,7 +892,7 @@ const SILVER_EN: (Rows, Rows) = (
         ("BAND  (B)", "Spotify: playlists or functions on 1-6"),
         ("1-6, playlists", "Open a playlist. Hold: store the link"),
         ("AF, held", "Dim the lights"),
-        ("V", "Switch between radio and dashboard"),
+        ("V,  N", "Radio or dashboard; day or night"),
         ("R  (tray)", "Remove or change the radio"),
     ],
 );
@@ -901,7 +920,7 @@ const CHROME_ES: (Rows, Rows) = (
         ("5", "Aleatorio"),
         ("6", "Repetir: todo, una, no"),
         ("B", "Spotify: listas o funciones en 1-6"),
-        ("V", "Cambiar entre radio y salpicadero"),
+        ("V,  N", "Radio o salpicadero; día o noche"),
         ("R  (bandeja)", "Quitar o cambiar la radio"),
         ("", ""),
     ],
@@ -930,7 +949,7 @@ const CHROME_EN: (Rows, Rows) = (
         ("5", "Shuffle"),
         ("6", "Repeat: all, one, off"),
         ("B", "Spotify: playlists or functions on 1-6"),
-        ("V", "Switch between radio and dashboard"),
+        ("V,  N", "Radio or dashboard; day or night"),
         ("R  (tray)", "Remove or change the radio"),
         ("", ""),
     ],
@@ -967,7 +986,7 @@ fn help(app: &App, model: Model) {
                 ("6", "Repetir: todo, una, no"),
                 ("1-6 con listas", "Abrir una lista de Spotify"),
                 ("1-6 mantenido", "Guardar el enlace copiado"),
-                ("V", "Cambiar entre radio y salpicadero"),
+                ("V,  N", "Radio o salpicadero; día o noche"),
                 ("R  (bandeja)", "Quitar o cambiar la radio"),
                 ("", ""),
             ],
@@ -998,7 +1017,7 @@ fn help(app: &App, model: Model) {
                 ("6", "Repeat: all, one, off"),
                 ("1-6, playlists", "Open a Spotify playlist"),
                 ("1-6, held", "Store the copied link"),
-                ("V", "Switch between radio and dashboard"),
+                ("V,  N", "Radio or dashboard; day or night"),
                 ("R  (tray)", "Remove or change the radio"),
                 ("", ""),
             ],
@@ -1019,6 +1038,8 @@ fn help(app: &App, model: Model) {
         ModelRc::new(VecModel::from(rows))
     };
     app.set_no_radio(if spanish { "Sin reproductor" } else { "No radio" }.into());
+    app.set_night_hint(if spanish { "Noche" } else { "Night" }.into());
+    app.set_day_hint(if spanish { "Día" } else { "Day" }.into());
     app.set_change_hint(if spanish { "Cambiar radio" } else { "Change radio" }.into());
     app.set_help_title(title.into());
     app.set_help_foot(foot.into());

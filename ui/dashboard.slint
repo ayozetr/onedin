@@ -1,3 +1,5 @@
+import { Shade } from "shade.slint";
+
 // The dashboard around the radio. Everything is placed on its 1400x1810 grid; `v` is one unit.
 
 export component Dashboard inherits Rectangle {
@@ -5,16 +7,70 @@ export component Dashboard inherits Rectangle {
     in property <bool> empty;
     in property <bool> busy;
     in property <string> hint;
+    /// 0 by day, 1 by night.
+    in property <float> dusk;
+    /// What the fitted radio's own lights cast on the slot.
+    in property <color> glow;
+    in property <float> glow-light;
+    in property <string> hour-hint;
+    callback turn-hour();
     callback pick();
+
+    property <bool> fine: root.height / 1phx > 1150;
+    property <image> lights: root.fine ? @image-url("dash/lights.png") : @image-url("dash/lights-small.png");
+    pure function ramp(from: float, to: float) -> float { return clamp((root.dusk - from) / (to - from), 0, 1); }
 
     border-radius: 44 * root.v;
     clip: true;
+    // Shrinking a large picture a lot makes it shimmer, so there are two sizes of each.
+    Image { width: 100%; height: 100%; source: root.fine ? @image-url("dash/dash.jpg") : @image-url("dash/dash-small.jpg"); }
+    // The sun goes down over the day, and the night over the sunset.
     Image {
+        width: 100%; height: 100%; source: root.fine ? @image-url("dash/dash-dusk.jpg") : @image-url("dash/dash-dusk-small.jpg");
+        opacity: root.ramp(0, 0.45); visible: self.opacity > 0 && root.dusk < 1;
+    }
+    Image {
+        width: 100%; height: 100%; source: root.fine ? @image-url("dash/dash-night.jpg") : @image-url("dash/dash-night-small.jpg");
+        opacity: root.ramp(0.38, 1); visible: self.opacity > 0;
+    }
+    // The lamps come on one after another; once they are, they are one picture.
+    Image { width: 100%; height: 100%; source: root.lights; visible: root.dusk >= 1; }
+    if root.dusk > 0 && root.dusk < 1: Rectangle {
         width: 100%; height: 100%;
-        // Shrinking a large picture a lot makes it shimmer.
-        source: root.height / 1phx > 1150 ? @image-url("dash/dash.jpg") : @image-url("dash/dash-small.jpg");
+        for lamp[i] in [
+            { x: 0, y: 0, w: 535, h: 1030 }, { x: 535, y: 0, w: 330, h: 1030 },
+            { x: 865, y: 0, w: 535, h: 1030 }, { x: 0, y: 1030, w: 1400, h: 780 },
+        ]: Rectangle {
+            x: lamp.x * root.v; y: lamp.y * root.v; width: lamp.w * root.v; height: lamp.h * root.v;
+            clip: true;
+            opacity: root.ramp(0.5 + i * 0.07, 0.62 + i * 0.07);
+            Image { x: -lamp.x * root.v; y: -lamp.y * root.v; width: 1400 * root.v; height: 1810 * root.v; source: root.lights; }
+        }
+    }
+    Image {
+        x: 140 * root.v; y: 992 * root.v; width: 1120 * root.v; height: 455.5 * root.v;
+        source: @image-url("dash/shadow.png"); colorize: root.glow;
+        opacity: root.ramp(0.45, 0.9) * root.glow-light * 0.55;
+        visible: root.dusk > 0;
+        animate opacity { duration: root.dusk < 1 ? 0ms : 350ms; }
     }
     WindowMoveArea { x: 0; y: 0; width: 100%; height: 100%; }
+
+    // Any of the three knobs turns the lights on or off.
+    for knob in [{ x: 370, y: 842, r: 138 }, { x: 700, y: 874, r: 114 }, { x: 1022, y: 842, r: 140 }]: turner := TouchArea {
+        x: (knob.x - knob.r) * root.v; y: (knob.y - knob.r) * root.v; width: 2 * knob.r * root.v; height: self.width;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.hour-hint;
+        clicked => { root.turn-hour(); }
+        Text {
+            x: (700 - knob.x + knob.r - 200) * root.v; y: (1004 - knob.y + knob.r) * root.v; width: 400 * root.v;
+            horizontal-alignment: center;
+            text: root.hour-hint; color: #d9dcdf; font-size: 24 * root.v;
+            opacity: turner.has-hover ? 0.85 : 0;
+            animate opacity { duration: 180ms; }
+        }
+    }
 
     if root.empty && !root.busy: TouchArea {
         x: 220 * root.v; y: 1072 * root.v; width: 960 * root.v; height: 296 * root.v;
@@ -40,6 +96,21 @@ export component Dashboard inherits Rectangle {
     }
 }
 
+/// The last sunlight, going down the dashboard; at dawn it climbs back.
+export component Sunbeam inherits Rectangle {
+    in property <float> dusk;
+    in property <length> v;
+    property <float> way: clamp(root.dusk / 0.7, 0, 1);
+    border-radius: 44 * root.v;
+    clip: true;
+    Rectangle {
+        x: 0; width: 100%; height: 1100 * root.v;
+        y: (-700 + 2100 * root.way) * root.v;
+        opacity: 4 * root.way * (1 - root.way);
+        background: @linear-gradient(168deg, #ffb05c00 0%, #ffb05c2c 38%, #ffd08a4c 50%, #ffb05c2c 62%, #ffb05c00 100%);
+    }
+}
+
 /// An unlit faceplate in the hand.
 export component Loose inherits Rectangle {
     in property <int> model;
@@ -47,6 +118,7 @@ export component Loose inherits Rectangle {
     in property <bool> shown;
     in property <int> pose;
     in property <duration> travel;
+    in property <float> gloom;
 
     property <float> zoom: root.pose == 0 ? 1.36 : root.pose == 1 ? 1.18 : 1;
     property <float> drop: root.pose == 0 ? 120 : root.pose == 1 ? 54 : 0;
@@ -67,7 +139,9 @@ export component Loose inherits Rectangle {
         source: @image-url("dash/shadow.png");
         opacity: min(1, (root.zoom - 1) * 5.5);
     }
-    Image { width: 100%; height: 100%; source: root.blue ? @image-url("blue/off-small.png") : root.red ? @image-url("red/off.png") : root.model == 3 ? @image-url("chrome/off-small.png") : @image-url("silver/off-small.png"); }
+    property <image> picture: root.blue ? @image-url("blue/off-small.png") : root.red ? @image-url("red/off.png") : root.model == 3 ? @image-url("chrome/off-small.png") : @image-url("silver/off-small.png");
+    Image { width: 100%; height: 100%; source: root.picture; }
+    Shade { width: 100%; height: 100%; source: root.picture; gloom: root.gloom; }
     TouchArea { }
 }
 

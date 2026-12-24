@@ -7,7 +7,8 @@ A music player for Linux that looks and works like a real car stereo.
 - Plays your own music and CDs, and controls Spotify.
 - Four radios: the Pioneer DEH-09BT, the Pioneer DEH-P7600MP with its original
   animations, the Panasonic DFX888 and the Panasonic CQ-DF801U.
-- See the radio alone, or in a car's dashboard where you can swap it.
+- See the radio alone, or in a car's dashboard where you can swap it,
+  by day or by night.
 
 ## Use
 
@@ -17,6 +18,7 @@ Open the AppImage and press the radio's buttons.
 |---|---|
 | **F1** | All the controls |
 | **V** | Radio or dashboard |
+| **N** | Day or night, in the dashboard |
 | **R** | Change the radio |
 | **E** | Choose your music folder |
 

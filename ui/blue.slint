@@ -1,10 +1,12 @@
 // The blue faceplate, cut from its photograph by art/blue.py. `u` is one unit of its 1848x594 grid.
 
 import { Pressed } from "pressed.slint";
+import { Shade } from "shade.slint";
 
 export component BlueFace inherits Rectangle {
     in property <length> u;
     in property <float> light;
+    in property <float> gloom;
     in property <string> down;
     in property <image> screen;
     callback key-down(string);
@@ -19,6 +21,7 @@ export component BlueFace inherits Rectangle {
 
     width: 1848 * root.u; height: 594 * root.u;
     Image { width: 100%; height: 100%; source: root.fine ? @image-url("blue/off.png") : @image-url("blue/off-small.png"); }
+    Shade { gloom: root.gloom; width: 100%; height: 100%; source: root.fine ? @image-url("blue/off.png") : @image-url("blue/off-small.png"); }
     WindowMoveArea {
         width: 100%; height: 100%;
         TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }

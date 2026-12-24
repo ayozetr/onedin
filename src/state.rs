@@ -73,6 +73,8 @@ impl Layout {
 pub struct State {
     pub view: View,
     pub model: Model,
+    /// It is night in the dashboard.
+    pub night: bool,
     pub layout: Layout,
     /// Name of the clip on the display.
     pub clip: Option<String>,

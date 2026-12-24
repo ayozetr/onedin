@@ -43,6 +43,13 @@ The results are in the repository, so this is only needed to change them.
 | `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 | `art/chrome.py` | `ui/chrome`, `assets/scenes` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
+## Day and night
+
+`art/dash.py` draws the dashboard three times, by day, at sunset and by night,
+and its lights apart. One number, `dusk`, goes from 0 to 1 and fades one picture
+into the next, so a change can turn back halfway. The radios darken under a
+black copy of themselves that lies below their lights.
+
 ## The blue radio's display
 
 It has 256x64 dots and plays the 83 `.lkd` clips in `assets/clips`. A `.lkd`

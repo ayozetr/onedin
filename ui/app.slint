@@ -2,7 +2,8 @@ import { BlueFace } from "blue.slint";
 import { SilverFace } from "silver.slint";
 import { ChromeFace } from "chrome.slint";
 import { RedKeys } from "red_keys.slint";
-import { Dashboard, Loose, Picker } from "dashboard.slint";
+import { Shade } from "shade.slint";
+import { Dashboard, Loose, Picker, Sunbeam } from "dashboard.slint";
 
 export struct HelpRow { key: string, does: string }
 
@@ -40,6 +41,17 @@ export component App inherits Window {
     in-out property <int> picked;
     in property <string> no-radio;
     in property <string> change-hint;
+    /// The hour in the dashboard, and how long the next change of it takes.
+    in property <bool> night;
+    in property <duration> sunset;
+    in property <string> night-hint;
+    in property <string> day-hint;
+    callback turn-hour();
+    // 0 by day, 1 by night.
+    property <float> dusk: root.night ? 1 : 0;
+    animate dusk { duration: root.sunset; easing: ease-in-out; }
+    // How dark the radio's plastic is; its lights stay as they are.
+    property <float> gloom: root.dashboard ? clamp((root.dusk - 0.1) / 0.8, 0, 1) * 0.62 : 0;
     callback pick();
     callback choose(int);
 
@@ -92,6 +104,9 @@ export component App inherits Window {
         if root.dashboard: Dashboard {
             width: 1400 * root.v; height: 1810 * root.v; x: 0; y: 0;
             v: root.v; empty: !root.fitted; busy: root.changing; hint: root.change-hint;
+            dusk: root.dusk; hour-hint: root.night ? root.day-hint : root.night-hint;
+            glow: root.model == 0 ? #ff2a20 : #3d8dff; glow-light: root.fitted ? root.light : 0;
+            turn-hour => { root.turn-hour(); }
             pick => { root.pick(); }
         }
 
@@ -103,6 +118,7 @@ export component App inherits Window {
             height: 431 * root.u;
 
             Image { x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/base.svg"); }
+            Shade { gloom: root.gloom; x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/base.svg"); }
             WindowMoveArea {
                 x: 0; y: 0; width: 100%; height: 100%;
                 TouchArea {
@@ -110,6 +126,7 @@ export component App inherits Window {
                 }
             }
             Image { x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/lights-off.svg"); }
+            Shade { gloom: root.gloom; x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/lights-off.svg"); }
             Image {
                 x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/lights.svg");
                 opacity: root.light;
@@ -118,11 +135,17 @@ export component App inherits Window {
 
             // Dial
             Image { x: 224 * root.u; y: 143 * root.u; width: 200 * root.u; height: 200 * root.u; source: @image-url("red/rim.svg"); }
+            Shade { gloom: root.gloom; x: 224 * root.u; y: 143 * root.u; width: 200 * root.u; height: 200 * root.u; source: @image-url("red/rim.svg"); }
             Image {
                 x: 243 * root.u; y: 162 * root.u; width: 158 * root.u; height: 158 * root.u;
                 source: @image-url("red/disc.svg");
                 transform-rotation: root.dial-angle;
                 animate transform-rotation { duration: 70ms; }
+            }
+            // Round, so it need not turn.
+            Shade {
+                x: 243 * root.u; y: 162 * root.u; width: 158 * root.u; height: 158 * root.u;
+                source: @image-url("red/disc.svg"); gloom: root.gloom;
             }
             dial := TouchArea {
                 x: 238 * root.u; y: 157 * root.u; width: 168 * root.u; height: 168 * root.u;
@@ -141,7 +164,7 @@ export component App inherits Window {
 
             RedKeys {
                 width: 100%; height: 100%;
-                u: root.u; light: root.light; down: root.down;
+                u: root.u; light: root.light; gloom: root.gloom; down: root.down;
                 key-down(k) => { root.key-down(k); }
                 key-up(k) => { root.key-up(k); }
             }
@@ -189,7 +212,7 @@ export component App inherits Window {
             x: root.dashboard ? 212 * root.v : 0;
             y: root.dashboard ? 1063 * root.v : 0;
             u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 594);
-            light: root.light; down: root.down; screen: root.screen;
+            light: root.light; gloom: root.gloom; down: root.down; screen: root.screen;
             key-down(k) => { root.key-down(k); }
             key-up(k) => { root.key-up(k); }
             dial-down(x, y) => { root.dial-down(x, y); }
@@ -202,7 +225,7 @@ export component App inherits Window {
             x: root.dashboard ? 212 * root.v : 0;
             y: root.dashboard ? 1072 * root.v : 0;
             u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 560);
-            light: root.light; down: root.down;
+            light: root.light; gloom: root.gloom; down: root.down;
             text: root.silver-text; bars: root.silver-bars; green: root.silver-green; white: root.silver-white;
             loud: root.loud; mute: root.mute; disc: root.disc; repeat: root.repeat; shuffle: root.shuffle;
             key-down(k) => { root.key-down(k); }
@@ -214,7 +237,7 @@ export component App inherits Window {
             x: root.dashboard ? 212 * root.v : 0;
             y: root.dashboard ? 1072 * root.v : 0;
             u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 562);
-            light: root.light; down: root.down; dots: root.dots;
+            light: root.light; gloom: root.gloom; down: root.down; dots: root.dots;
             key-down(k) => { root.key-down(k); }
             key-up(k) => { root.key-up(k); }
             wheel(d) => { root.wheel(d); }
@@ -222,7 +245,12 @@ export component App inherits Window {
 
         if root.dashboard: Loose {
             model: root.loose-model;
-            v: root.v; shown: root.loose; pose: root.pose; travel: root.travel;
+            v: root.v; shown: root.loose; pose: root.pose; travel: root.travel; gloom: root.gloom;
+        }
+
+        if root.dashboard && root.dusk > 0 && root.dusk < 1: Sunbeam {
+            width: 1400 * root.v; height: 1810 * root.v; x: 0; y: 0;
+            v: root.v; dusk: root.dusk;
         }
 
         if root.dashboard && root.picker: Picker {

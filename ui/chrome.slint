@@ -1,9 +1,11 @@
 // The chrome faceplate, drawn by art/chrome.py. `u` is one unit of its 1848x562 grid.
 import { Pressed } from "pressed.slint";
+import { Shade } from "shade.slint";
 
 export component ChromeFace inherits Rectangle {
     in property <length> u;
     in property <float> light;
+    in property <float> gloom;
     in property <string> down;
     in property <image> dots;
     callback key-down(string);
@@ -18,6 +20,7 @@ export component ChromeFace inherits Rectangle {
 
     width: 1848 * root.u; height: 562 * root.u;
     Image { width: 100%; height: 100%; source: root.fine ? @image-url("chrome/off.png") : @image-url("chrome/off-small.png"); }
+    Shade { gloom: root.gloom; width: 100%; height: 100%; source: root.fine ? @image-url("chrome/off.png") : @image-url("chrome/off-small.png"); }
     WindowMoveArea {
         width: 100%; height: 100%;
         TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }

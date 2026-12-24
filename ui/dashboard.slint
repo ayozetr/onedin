@@ -103,11 +103,12 @@ export component Sunbeam inherits Rectangle {
     property <float> way: clamp(root.dusk / 0.7, 0, 1);
     border-radius: 44 * root.v;
     clip: true;
+    // It has faded out before its slanted edges meet the straight ones of its box.
     Rectangle {
-        x: 0; width: 100%; height: 1100 * root.v;
-        y: (-700 + 2100 * root.way) * root.v;
+        x: 0; width: 100%; height: 1500 * root.v;
+        y: (-900 + 2100 * root.way) * root.v;
         opacity: 4 * root.way * (1 - root.way);
-        background: @linear-gradient(168deg, #ffb05c00 0%, #ffb05c2c 38%, #ffd08a4c 50%, #ffb05c2c 62%, #ffb05c00 100%);
+        background: @linear-gradient(168deg, #ffb05c00 24%, #ffb05c1e 38%, #ffd08a38 50%, #ffb05c1e 62%, #ffb05c00 76%);
     }
 }
 

@@ -80,6 +80,8 @@ enum Mode {
     },
 }
 
+const SLIDERS: [&str; 5] = ["60 HZ", "250 HZ", "1 KHZ", "3.5 KHZ", "10 KHZ"];
+
 /// What a source last told us about itself.
 #[derive(Default)]
 struct SourceState {
@@ -109,6 +111,11 @@ pub struct Radio {
     /// Where to go when the disc comes out.
     before: Source,
     eq: Eq3,
+    graphic: Graphic,
+    /// The tape was pushed out, and waits in the opening.
+    tape_out: bool,
+    /// What there is to see of a disc: `true` if it went in while the program ran.
+    disc_seen: Option<bool>,
     brightness: u8,
     saved: Saved,
     field: Field,
@@ -142,6 +149,9 @@ impl Radio {
             disc_in: false,
             before: if saved.source == Source::Cd { Source::Usb } else { saved.source },
             eq: Eq3 { bass: limit(saved.eq.bass), mid: limit(saved.eq.mid), treble: limit(saved.eq.treble) },
+            graphic: saved.graphic.map(|v| v.clamp(-GRAPHIC_LIMIT, GRAPHIC_LIMIT)),
+            tape_out: false,
+            disc_seen: None,
             brightness: saved.brightness.clamp(1, 3),
             saved,
             field: Field::Song,
@@ -175,6 +185,24 @@ impl Radio {
             _ if !self.fitted => return vec![],
             Input::Power if self.on => return self.hold(Button::Src),
             Input::Power => return self.handle(Input::Press(Button::Src)),
+            Input::Slider(n, gain) => return self.slide(n, gain),
+            Input::Knob(steps) if self.on => {
+                let down = steps < 0 && matches!(self.mode, Mode::Normal) && self.speaker().volume == 0;
+                return if down { self.hold(Button::Src) } else { self.handle(Input::Turn(steps)) };
+            }
+            Input::Knob(steps) if steps > 0 => {
+                let mut commands = self.handle(Input::Press(Button::Src));
+                commands.extend(self.handle(Input::Turn(steps)));
+                return commands;
+            }
+            Input::Tune(steps) if self.on && matches!(self.mode, Mode::Normal) => {
+                return vec![Command::Seek(steps * SEEK_SECS)];
+            }
+            Input::Tune(steps) => return self.handle(Input::Turn(steps)),
+            Input::Press(Button::Go(source)) if !self.on && self.has(source) => {
+                self.on = true;
+                return self.activate(source);
+            }
             Input::Hold(Button::Band) => return vec![Command::Quit],
             Input::Press(Button::Src) if !self.on => {
                 self.on = true;
@@ -182,6 +210,7 @@ impl Radio {
             }
             // A disc comes out of a radio that is off, too.
             Input::Press(Button::Eject) if self.has_disc() => {}
+            Input::Press(Button::Tape) if self.has_disc() && self.source == Source::Cd => {}
             _ if !self.on => return vec![],
             _ => {}
         }
@@ -207,16 +236,18 @@ impl Radio {
             Input::Player(..) | Input::Clock { .. } | Input::Face(_) | Input::Drive(_) | Input::Power => {
                 unreachable!("handled above")
             }
+            Input::Knob(_) | Input::Tune(_) | Input::Slider(..) => unreachable!("handled above"),
         }
     }
 
     pub fn display(&self) -> Display {
         let state = self.state(self.source);
-        let line = if self.on { self.line() } else { String::new() };
+        let line = if self.on { self.line(lcd_text) } else { String::new() };
         Display {
             on: self.on,
             text: scroll(&line, LCD_WIDTH, self.line_age),
             line,
+            written: if self.on { self.line(|s| s.trim().to_owned()) } else { String::new() },
             busy: self.on && (self.overlay.is_some() || !matches!(self.mode, Mode::Normal)),
             title: lcd_text(&state.track.title),
             artist: lcd_text(&state.track.artist),
@@ -232,6 +263,13 @@ impl Radio {
             volume: if self.source == Source::Spotify { self.spotify.volume } else { self.usb.volume },
             loud: self.source != Source::Spotify && self.eq == PRESETS[PRESETS.len() - 1].1,
             clock: self.clock,
+            graphic: self.graphic,
+            tape: match self.source {
+                Source::Cd if self.disc_seen.is_none() => Tape::Missing,
+                _ if self.tape_out => Tape::Out,
+                _ => Tape::In,
+            },
+            disc: self.disc_seen,
         }
     }
 
@@ -242,6 +280,7 @@ impl Radio {
             // Nobody wants to start in silence without knowing why.
             volume: self.usb.muted.filter(|_| self.usb.volume == 0).unwrap_or(self.usb.volume),
             eq: self.eq,
+            graphic: self.graphic,
             shuffle: self.usb.shuffle,
             repeat: self.usb.repeat,
             brightness: self.brightness,
@@ -279,6 +318,7 @@ impl Radio {
 
     fn activate(&mut self, source: Source) -> Vec<Command> {
         self.source = source;
+        self.tape_out = false;
         self.show(source.name());
         let mut commands = vec![Command::Activate(source)];
         if source != Source::Spotify {
@@ -318,9 +358,13 @@ impl Radio {
             return vec![];
         }
         let had_disc = self.disc_in;
+        // A tray that closes over a disc: it shows at once, not when it has been read.
+        let closing = matches!(self.drive, Drive::Open | Drive::Empty) && drive == Drive::Loading;
         self.drive = drive;
         // On its way out, a disc may look busy for a moment.
         self.disc_in = self.has_disc() || (had_disc && drive == Drive::Loading);
+        let new = closing || matches!(drive, Drive::Disc { inserted: true, .. });
+        self.disc_seen = (self.disc_in || closing).then(|| self.disc_seen.unwrap_or(new));
         self.cd = SourceState { shuffle: self.cd.shuffle, repeat: self.cd.repeat, ..SourceState::default() };
         self.cd.status = match drive {
             Drive::Disc { playable: true, .. } => None,
@@ -406,6 +450,19 @@ impl Radio {
             Button::Key(n) => self.function(n),
             Button::Pause => vec![Command::PlayPause],
             Button::Func => self.function(5),
+            Button::Repeat => self.function(6),
+            Button::Go(source) if !self.has(source) => self.unavailable(),
+            Button::Go(source) if source == self.source => {
+                self.show(source.name());
+                vec![]
+            }
+            Button::Go(source) => self.switch(source),
+            Button::Tape if self.source == Source::Cd => self.press(Button::Eject),
+            Button::Tape => {
+                self.tape_out = !self.tape_out;
+                // Out, it stops; back in, it plays.
+                if self.tape_out == self.state(self.source).playing { vec![Command::PlayPause] } else { vec![] }
+            }
             Button::Menu => self.confirm(),
             Button::Mute => self.mute(),
             Button::Brighter | Button::Dimmer => {
@@ -462,6 +519,22 @@ impl Radio {
             (Mode::Menu { editing: true, .. }, _) => self.turn(if button == Button::Up { 1 } else { -1 }),
             _ => self.turn(if button == Button::Up { -1 } else { 1 }),
         }
+    }
+
+    fn has(&self, source: Source) -> bool {
+        source != Source::Cd || self.drive != Drive::Missing
+    }
+
+    fn slide(&mut self, n: usize, gain: i8) -> Vec<Command> {
+        let gain = gain.clamp(-GRAPHIC_LIMIT, GRAPHIC_LIMIT);
+        let Some(slider) = self.graphic.get_mut(n).filter(|now| **now != gain) else { return vec![] };
+        *slider = gain;
+        if self.on && self.source == Source::Spotify {
+            self.show("NOT AVAIL");
+        } else if self.on {
+            self.show(&if gain == 0 { format!("{} 0", SLIDERS[n]) } else { format!("{} {gain:+}", SLIDERS[n]) });
+        }
+        vec![Command::SetGraphic(self.graphic)]
     }
 
     fn has_folders(&self) -> bool {
@@ -719,7 +792,13 @@ impl Radio {
                 }
             }
             PlayerEvent::Position(position) => state.position = position,
-            PlayerEvent::Playing(playing) => state.playing = playing,
+            PlayerEvent::Playing(playing) => {
+                let was = std::mem::replace(&mut state.playing, playing);
+                // Something else set it going: the tape is in again.
+                if playing && !was && source == self.source {
+                    self.tape_out = false;
+                }
+            }
             PlayerEvent::Modes { shuffle, repeat } => (state.shuffle, state.repeat) = (shuffle, repeat),
             PlayerEvent::Volume(volume) => state.volume = volume.min(MAX_VOLUME),
             PlayerEvent::Loading => state.status = Some("LOADING"),
@@ -738,8 +817,8 @@ impl Radio {
         }
     }
 
-    /// The full, unscrolled line.
-    fn line(&self) -> String {
+    /// The full, unscrolled line; `spell` turns names into what can be shown.
+    fn line(&self, spell: fn(&str) -> String) -> String {
         if let Some((message, _)) = &self.overlay {
             return message.clone();
         }
@@ -747,8 +826,8 @@ impl Radio {
             Mode::Normal => {
                 let state = self.state(self.source);
                 state.status.map(str::to_owned).unwrap_or_else(|| {
-                    self.field_text(self.field)
-                        .or_else(|| self.field_text(Field::Title))
+                    self.spelt(self.field, spell)
+                        .or_else(|| self.spelt(Field::Title, spell))
                         .unwrap_or_else(|| self.source.name().to_owned())
                 })
             }
@@ -772,21 +851,25 @@ impl Radio {
             }
             Mode::Browse { entries: None, .. } => "LOADING".to_owned(),
             Mode::Browse { entries: Some(list), selected, .. } => {
-                list.get(*selected).map_or_else(|| "EMPTY".to_owned(), |e| lcd_text(&e.label))
+                list.get(*selected).map_or_else(|| "EMPTY".to_owned(), |e| spell(&e.label))
             }
         }
     }
 
     fn field_text(&self, field: Field) -> Option<String> {
+        self.spelt(field, lcd_text)
+    }
+
+    fn spelt(&self, field: Field, spell: fn(&str) -> String) -> Option<String> {
         let state = self.state(self.source);
         let text = match field {
             Field::Song => {
-                let (artist, title) = (lcd_text(&state.track.artist), lcd_text(&state.track.title));
+                let (artist, title) = (spell(&state.track.artist), spell(&state.track.title));
                 if artist.is_empty() || title.is_empty() { String::new() } else { format!("{artist} - {title}") }
             }
-            Field::Title => lcd_text(&state.track.title),
-            Field::Artist => lcd_text(&state.track.artist),
-            Field::Album => lcd_text(&state.track.album),
+            Field::Title => spell(&state.track.title),
+            Field::Artist => spell(&state.track.artist),
+            Field::Album => spell(&state.track.album),
             Field::Elapsed => {
                 let s = state.position.as_secs();
                 format!("{:02}:{:02}", s / 60, s % 60)

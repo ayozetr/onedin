@@ -1,0 +1,70 @@
+import { Shade } from "shade.slint";
+
+/// A disc going in, or coming out: the faceplate folds down, the disc passes through the slot behind it, and
+/// the faceplate closes again. The red radio has the slot in its face. It lies over the radio.
+export component DiscChange inherits Rectangle {
+    /// One unit of the faceplate's own grid.
+    in property <length> u;
+    in property <int> model;
+    /// 0 the disc is out, 1 it is in; the show is what lies between.
+    in property <float> way;
+    in property <float> gloom;
+
+    pure function part(from: float, to: float) -> float {
+        return clamp((root.way - from) / (to - from), 0, 1);
+    }
+    pure function smooth(t: float) -> float { return t * t * (3 - 2 * t); }
+
+    property <bool> folds: root.model != 0;
+    property <float> open: root.smooth(min(root.part(0, 0.17), 1 - root.part(0.83, 1)));
+    // From the hand to the slot, and through it.
+    property <float> near: root.smooth(root.part(0.17, 0.36));
+    property <float> through: root.smooth(root.part(0.40, 0.80));
+
+    // The opening behind the faceplate.
+    property <float> hole-x: root.model == 2 ? 53 : 64;
+    property <float> hole-y: root.model == 1 ? 42 : root.model == 2 ? 41 : 37;
+    property <float> hole-w: root.model == 2 ? 1738 : 1720;
+    property <float> hole-h: root.model == 1 ? 510 : root.model == 2 ? 484 : 482;
+    property <float> tall: root.model == 1 ? 594 : root.model == 2 ? 560 : 562;
+    property <image> picture: root.model == 1 ? @image-url("blue/off.png") : root.model == 2 ? @image-url("silver/off.png") : @image-url("chrome/off.png");
+
+    if root.folds: Rectangle {
+        x: root.hole-x * root.u; y: root.hole-y * root.u; width: root.hole-w * root.u; height: root.hole-h * root.u;
+        border-radius: (root.model == 1 ? 56 : 35) * root.u;
+        clip: true;
+        opacity: min(1, min(root.way, 1 - root.way) * 40);
+        Image { width: 100%; height: 100%; image-fit: fill; source: @image-url("disc/bay.jpg"); }
+        Rectangle { width: 100%; height: 100%; background: #05070c; opacity: root.gloom * 0.6; }
+        Rectangle {
+            width: 100%; height: 100%;
+            transform-origin: { x: self.width / 2, y: self.height };
+            transform-scale-y: 1 - 0.80 * root.open;
+            Image {
+                x: -root.hole-x * root.u; y: -root.hole-y * root.u; width: 1848 * root.u; height: root.tall * root.u;
+                source: root.picture;
+            }
+            Rectangle { width: 100%; height: 100%; background: #05070c; opacity: max(root.gloom, 0.45 * root.open); }
+        }
+    }
+
+    // Nothing of the disc shows above the slot.
+    property <float> slot-y: root.folds ? root.hole-y + 113 * root.hole-h / 482 : 86;
+    property <float> centre: root.folds ? 924 : 660;
+    property <float> wide: root.folds ? 1218 : 923;
+    property <float> deep: root.wide * 376 / 1218;
+    property <float> zoom: 1.22 - 0.22 * root.near;
+    Rectangle {
+        x: -400 * root.u; y: root.slot-y * root.u; width: 2700 * root.u; height: 900 * root.u;
+        clip: true;
+        visible: root.near > 0 && root.through < 1;
+        opacity: min(1, root.near * 2.2);
+        disc := Image {
+            width: root.wide * root.zoom * root.u; height: root.deep * root.zoom * root.u;
+            x: (400 + root.centre) * root.u - self.width / 2;
+            y: (170 * (1 - root.near) + 4 - (root.deep + 6) * root.through) * root.u;
+            source: @image-url("disc/disc.png");
+        }
+        Shade { x: disc.x; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); gloom: root.gloom * 0.7; }
+    }
+}

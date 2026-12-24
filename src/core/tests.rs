@@ -1,5 +1,6 @@
 use super::Button::*;
 use super::Input::{Clock, Entries, Hold, HoldEnd, Press, Tick, Turn};
+use super::Repeat;
 use super::*;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -543,4 +544,107 @@ fn keys_of_the_chrome_faceplate() {
     assert_eq!(text(&r), "BASS");
     r.handle(Press(Menu));
     assert_eq!(r.handle(Turn(1)), vec![Command::SetEq(Eq3 { bass: 1, mid: 0, treble: 0 })]);
+}
+
+#[test]
+fn a_disc_is_seen_going_in_and_out() {
+    let mut r = radio(U);
+    r.handle(Input::Drive(Drive::Loading));
+    assert_eq!(r.display().disc, None, "nothing is known yet");
+    r.handle(Input::Drive(Drive::Disc { playable: true, audio: true, inserted: false }));
+    assert_eq!(r.display().disc, Some(false), "it was in from the start");
+    r.handle(Input::Drive(Drive::Loading));
+    assert_eq!(r.display().disc, Some(false), "on its way out");
+    r.handle(Input::Drive(Drive::Open));
+    assert_eq!(r.display().disc, None);
+    r.handle(Input::Drive(Drive::Loading));
+    assert_eq!(r.display().disc, Some(true), "the tray took it in");
+    r.handle(Input::Drive(DISC));
+    assert_eq!(r.display().disc, Some(true));
+    // A tray closed over nothing does not leave CD.
+    r.handle(Input::Drive(Drive::Open));
+    r.handle(Press(Go(Source::Cd)));
+    r.handle(Input::Drive(Drive::Loading));
+    assert_eq!(r.handle(Input::Drive(Drive::Empty)), vec![]);
+    assert_eq!((r.display().source, r.display().tape), (Source::Cd, super::Tape::Missing));
+}
+
+#[test]
+fn the_volume_knob_is_also_the_switch() {
+    let mut r = Radio::new(Saved { volume: 1, ..Saved::default() });
+    r.start();
+    assert_eq!(r.handle(Input::Knob(-1)), vec![Command::SetVolume(0)]);
+    assert_eq!(r.handle(Input::Knob(-1)), vec![Command::Deactivate(U)]);
+    assert!(!r.display().on);
+    assert_eq!(r.handle(Input::Knob(-1)), vec![]);
+    let c = r.handle(Input::Knob(2));
+    assert_eq!((c.first(), c.last()), (Some(&Command::Activate(U)), Some(&Command::SetVolume(2))));
+    r.handle(Press(Menu));
+    r.handle(Input::Knob(1));
+    assert_eq!(text(&r), "BASS", "in a menu it moves");
+}
+
+#[test]
+fn the_tuning_knob_moves_through_the_song_or_a_list() {
+    let mut r = radio(U);
+    assert_eq!(r.handle(Input::Tune(2)), vec![Command::Seek(10)]);
+    r.handle(Press(Menu));
+    assert_eq!(r.handle(Input::Tune(1)), vec![]);
+    assert_eq!(text(&r), "BASS");
+}
+
+#[test]
+fn sliders_move_even_when_it_is_off() {
+    let mut r = radio(U);
+    assert_eq!(r.handle(Input::Slider(3, 4)), vec![Command::SetGraphic([0, 0, 0, 4, 0])]);
+    assert_eq!(text(&r), "3.5 KHZ +4");
+    assert_eq!(r.handle(Input::Slider(3, 4)), vec![]);
+    r.handle(Hold(Src));
+    assert_eq!(r.handle(Input::Slider(0, -99)), vec![Command::SetGraphic([-12, 0, 0, 4, 0])]);
+    assert_eq!((r.saved().graphic, r.display().on), ([-12, 0, 0, 4, 0], false));
+    assert_eq!(r.handle(Input::Slider(9, 1)), vec![]);
+    assert_eq!(radio(S).handle(Input::Slider(0, 1)).len(), 1);
+}
+
+#[test]
+fn the_tape_stops_when_it_comes_out() {
+    let mut r = radio(U);
+    event(&mut r, U, PlayerEvent::Playing(true));
+    assert_eq!(r.display().tape, super::Tape::In);
+    assert_eq!(r.handle(Press(Tape)), vec![Command::PlayPause]);
+    event(&mut r, U, PlayerEvent::Playing(true));
+    assert_eq!(r.display().tape, super::Tape::Out, "late news of the old state");
+    event(&mut r, U, PlayerEvent::Playing(false));
+    assert_eq!(r.handle(Press(Tape)), vec![Command::PlayPause]);
+    assert_eq!(r.display().tape, super::Tape::In);
+    // Paused, it comes out in silence, and playing by other means takes it in.
+    assert_eq!(r.handle(Press(Tape)), vec![]);
+    event(&mut r, U, PlayerEvent::Playing(true));
+    assert_eq!(r.display().tape, super::Tape::In);
+    // On CD the tape is the disc.
+    r.handle(Input::Drive(DISC));
+    assert_eq!(r.handle(Press(Tape)), vec![Command::Eject]);
+}
+
+#[test]
+fn band_keys_go_straight_to_a_source() {
+    let mut r = radio(U);
+    assert_eq!(r.handle(Press(Go(U))), vec![]);
+    assert_eq!(r.handle(Press(Go(Source::Cd))), vec![]);
+    assert_eq!(text(&r), "NOT AVAIL");
+    assert_eq!(r.handle(Press(Go(S))), vec![Command::Deactivate(U), Command::Activate(S)]);
+    r.handle(Hold(Src));
+    assert_eq!(r.handle(Press(Go(U)))[0], Command::Activate(U));
+    assert!(r.display().on);
+}
+
+#[test]
+fn a_label_keeps_accents() {
+    let mut r = Radio::new(Saved::default());
+    r.start();
+    let song = Track { title: "Año".into(), artist: "Jóse".into(), ..track() };
+    event(&mut r, U, PlayerEvent::Track(song));
+    assert_eq!(r.display().written, "USB");
+    r.handle(Tick(ms(2100)));
+    assert_eq!((r.display().line.as_str(), r.display().written.as_str()), ("JOSE - ANO", "Jóse - Año"));
 }

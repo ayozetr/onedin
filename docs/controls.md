@@ -19,6 +19,10 @@ With a disc drive, SRC also visits CD. A disc plays as soon as it goes in, and
 when it comes out the radio goes back to what it did before. Without a disc, CD
 says NO DISC, and the eject key opens the tray.
 
+The radio shows the disc going in or out: its faceplate folds down for it, on
+the red one it goes straight into the slot, and on the cassette one the tape
+changes.
+
 ## Red: DEH-09BT
 
 | Key | Keyboard | Short press | Held |
@@ -101,3 +105,25 @@ Spotify's too.
 
 3 goes back to the start of the song, 5 is shuffle, 6 repeat, and B gives 1-6
 to playlists on Spotify.
+
+## Cassette: Philips DC480
+
+It has no display. The tape's label says what plays and answers the keys, the
+needle on the dial shows how far the song is, and each source is another tape.
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| FM, MW, LW | S goes to the next | Your music, Spotify, CD | |
+| VOL | ↑ ↓ | Turn: volume; below the minimum it switches off. Press (Space): pause | |
+| TUN | | Turn: move through the song or a list | |
+| TUN, pressed | Enter or F | Browse, confirm | Menu |
+| ◀◀ ▶▶ | ← → | Previous, next song. In lists: back, confirm | Seek |
+| Eject, or the tape | J | Tape out, which stops the music; again: tape in. On CD, eject the disc | |
+| GRAPHIC EQUALIZER | | Drag, or wheel: ±12 dB at 60 Hz to 10 kHz. Double click: zero | |
+| MONO | | Shuffle | Repeat |
+| db | | Repeat: all, one, off | |
+| ME/CR | D | Artist and title, title, artist, album, time, clock | |
+| LOUD | | Super bass | |
+
+The equaliser and LOUD do not work with Spotify. B gives 1-6 to playlists on
+Spotify. FAD and BAL are only for show.

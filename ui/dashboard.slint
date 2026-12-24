@@ -130,7 +130,7 @@ export component Loose inherits Rectangle {
     property <bool> red: root.model == 0;
     property <bool> blue: root.model == 1;
     x: (root.red ? 220 : 212) * root.v; y: ((root.blue ? 1063 : 1072) + root.drop) * root.v;
-    width: (root.red ? 960 : 976) * root.v; height: (root.blue ? 313.7 : root.red ? 295.5 : root.model == 3 ? 296.8 : 295.8) * root.v;
+    width: (root.red ? 960 : 976) * root.v; height: (root.blue ? 313.7 : root.red ? 295.5 : root.model >= 3 ? 296.8 : 295.8) * root.v;
     visible: root.shown;
     opacity: root.seen;
     transform-scale: root.zoom;
@@ -140,7 +140,7 @@ export component Loose inherits Rectangle {
         source: @image-url("dash/shadow.png");
         opacity: min(1, (root.zoom - 1) * 5.5);
     }
-    property <image> picture: root.blue ? @image-url("blue/off-small.png") : root.red ? @image-url("red/off.png") : root.model == 3 ? @image-url("chrome/off-small.png") : @image-url("silver/off-small.png");
+    property <image> picture: root.blue ? @image-url("blue/off-small.png") : root.red ? @image-url("red/off.png") : root.model == 3 ? @image-url("chrome/off-small.png") : root.model == 4 ? @image-url("philips/whole-small.png") : @image-url("silver/off-small.png");
     Image { width: 100%; height: 100%; source: root.picture; }
     Shade { width: 100%; height: 100%; source: root.picture; gloom: root.gloom; }
     TouchArea { }
@@ -158,9 +158,9 @@ component Choice inherits Rectangle {
     border-radius: 11 * root.v;
     background: root.current ? #2b2e32 : transparent;
     if root.current: Rectangle { x: 0; width: 5 * root.v; border-radius: 2 * root.v; background: #ff4a3e; }
-    Image { x: 14 * root.v; width: 252 * root.v; source: root.picture; }
+    Image { x: 14 * root.v; width: 196 * root.v; source: root.picture; }
     Text {
-        x: root.picture.width > 0 ? 296 * root.v : 0;
+        x: root.picture.width > 0 ? 244 * root.v : 0;
         width: root.width - self.x;
         horizontal-alignment: root.picture.width > 0 ? left : center;
         text: root.name; color: root.picture.width > 0 ? #f0f2f4 : #b4b8bd;
@@ -183,7 +183,7 @@ export component Picker inherits Rectangle {
 
     TouchArea { clicked => { root.dismiss(); } }
     panel := Rectangle {
-        x: 330 * root.v; y: 1384 * root.v; width: 740 * root.v; height: (20 + 4 * 84 + 54) * root.v;
+        x: 330 * root.v; y: 1384 * root.v; width: 740 * root.v; height: (20 + 5 * 66 + 54) * root.v;
         opacity: 0;
         init => { self.opacity = 1; }
         animate opacity { duration: 140ms; }
@@ -202,17 +202,18 @@ export component Picker inherits Rectangle {
             { name: "DEH-P7600MP", picture: @image-url("blue/thumb.png") },
             { name: "DFX888", picture: @image-url("silver/thumb.png") },
             { name: "CQ-DF801U", picture: @image-url("chrome/thumb.png") },
+            { name: "Philips DC480", picture: @image-url("philips/thumb.png") },
         ]: Choice {
-            x: 10 * root.v; y: (10 + i * 84) * root.v; width: 720 * root.v; height: 82 * root.v;
+            x: 10 * root.v; y: (10 + i * 66) * root.v; width: 720 * root.v; height: 64 * root.v;
             v: root.v; name: radio.name; picture: radio.picture; current: root.picked == i;
             hovered => { root.picked = i; }
             clicked => { root.choose(i); }
         }
         Choice {
-            x: 10 * root.v; y: 346 * root.v; width: 720 * root.v; height: 54 * root.v;
-            v: root.v; name: root.no-radio; current: root.picked == 4;
-            hovered => { root.picked = 4; }
-            clicked => { root.choose(4); }
+            x: 10 * root.v; y: 340 * root.v; width: 720 * root.v; height: 54 * root.v;
+            v: root.v; name: root.no-radio; current: root.picked == 5;
+            hovered => { root.picked = 5; }
+            clicked => { root.choose(5); }
         }
     }
 }

@@ -9,14 +9,14 @@ mod mixer;
 mod resample;
 
 pub use decode::{AudioError, FileReader};
-pub use dsp::{Dsp, Spectrum, volume_gain};
+pub use dsp::{Dsp, Spectrum, Tone, volume_gain};
 pub use engine::Engine;
 pub use feeder::{AudioEvent, Feeder};
 pub use listener::Listener;
 pub use mixer::Mixer;
 pub use resample::Resample;
 
-use crate::core::{Eq3, MAX_VOLUME};
+use crate::core::{Eq3, Graphic, MAX_VOLUME};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// Everything is interleaved stereo from the decoder onwards.
@@ -29,6 +29,7 @@ pub struct Shared {
     playing: AtomicBool,
     volume: AtomicU32,
     eq: AtomicU32,
+    graphic: AtomicU64,
     /// Bumped to ask the mixer to discard what is buffered; it answers in `flushed`.
     flush: AtomicU32,
     flushed: AtomicU32,
@@ -46,6 +47,7 @@ impl Default for Shared {
             playing: AtomicBool::new(false),
             volume: AtomicU32::new(MAX_VOLUME.into()),
             eq: AtomicU32::new(0),
+            graphic: AtomicU64::new(0),
             flush: AtomicU32::new(0),
             flushed: AtomicU32::new(0),
             played: AtomicU64::new(0),
@@ -70,14 +72,20 @@ impl Shared {
         self.eq.store(u32::from_le_bytes([a, b, c, 0]), Relaxed);
     }
 
+    pub fn set_graphic(&self, graphic: Graphic) {
+        let [a, b, c, d, e] = graphic.map(|v| v as u8);
+        self.graphic.store(u64::from_le_bytes([a, b, c, d, e, 0, 0, 0]), Relaxed);
+    }
+
     /// Plays the sound of a faceplate snapping in, over whatever plays.
     pub fn click(&self) {
         self.clicks.fetch_add(1, Relaxed);
     }
 
-    fn eq(&self) -> Eq3 {
+    fn tone(&self) -> Tone {
         let [bass, mid, treble, _] = self.eq.load(Relaxed).to_le_bytes().map(|v| v as i8);
-        Eq3 { bass, mid, treble }
+        let [a, b, c, d, e, ..] = self.graphic.load(Relaxed).to_le_bytes().map(|v| v as i8);
+        Tone { eq: Eq3 { bass, mid, treble }, graphic: [a, b, c, d, e] }
     }
 
     /// Adds these frames to the levels and the bands.

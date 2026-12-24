@@ -14,6 +14,6 @@ pub use chrome::{Chrome, DOTS};
 pub use dial::Dial;
 pub use lcd::{Meter, meter_commands, text_commands};
 pub use mount::{Pose, Step, steps};
-pub use press::{Press, blue_button, chrome_button, key_button, name_button, silver_button};
+pub use press::{Press, blue_button, chrome_button, key_button, name_button, philips_button, silver_button};
 pub use silver::{Picture, Silver};
 pub use window::{fit, run};

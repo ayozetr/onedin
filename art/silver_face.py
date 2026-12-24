@@ -10,11 +10,12 @@ HERE = Path(__file__).parent
 W, H = 1848, 560
 FONTS = {k: TTFont(HERE / "fonts" / f"LiberationSans-{f}.ttf") for k, f in (("r", "Regular"), ("b", "Bold"))}
 FONTS["s"] = TTFont(HERE / "fonts" / "LiberationSerif-BoldItalic.ttf")
-CAP = 1409 / 2048
+FONTS["o"] = TTFont(HERE / "fonts" / "LibertinusSans-Regular.ttf")
+CAP = {"o": FONTS["o"]["OS/2"].sCapHeight / FONTS["o"]["head"].unitsPerEm}
 
 def text(s, x0, x1, y, cap, font="r", slant=0.0, track=0.0, turn=0.0):
     """The outline of a text that fills x0 to x1 exactly, `cap` tall, standing on y; `turn` in degrees about its middle."""
-    f = FONTS[font]; gs, cmap, k = f.getGlyphSet(), f.getBestCmap(), cap / CAP / f["head"].unitsPerEm
+    f = FONTS[font]; gs, cmap, k = f.getGlyphSet(), f.getBestCmap(), cap / CAP.get(font, 1409 / 2048) / f["head"].unitsPerEm
     def draw(pen, stretch, dx):
         x = dx
         for c in s:

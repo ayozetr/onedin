@@ -42,6 +42,8 @@ The results are in the repository, so this is only needed to change them.
 | `art/blue.py` | `ui/blue`, from a photograph | rsvg-convert, NumPy, Pillow |
 | `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 | `art/chrome.py` | `ui/chrome`, `assets/scenes` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
+| `art/philips.py` | `ui/philips` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
+| `art/disc.py` | `ui/disc` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
 ## Day and night
 
@@ -71,3 +73,17 @@ photograph of a CQ-DF801U. What it shares with the silver one is in
 `art/faceplate.py`. The display (`src/ui/chrome.rs`) has the original's 240x64
 dots; the city is modelled on the one in that photograph, and the sea and the
 mountains are our own.
+
+## The cassette radio
+
+The faceplate (`art/philips_face.py`) is a drawing traced over a photograph of a
+DC480. Its five sliders are five peaking filters in the engine, and they rest
+while another radio is fitted. Everything is lowered by the biggest boost, so
+boosting does not clip.
+
+## Discs going in and out
+
+`ui/disc.slint` lies over the radio while a disc moves. One number goes from 0,
+the disc is out, to 1, it is in, and everything follows from it, so coming out
+is going in backwards. It starts when the drive reports the disc, not when the
+key is pressed.

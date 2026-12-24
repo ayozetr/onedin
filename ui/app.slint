@@ -1,6 +1,8 @@
 import { BlueFace } from "blue.slint";
 import { SilverFace } from "silver.slint";
 import { ChromeFace } from "chrome.slint";
+import { PhilipsFace } from "philips.slint";
+import { DiscChange } from "disc.slint";
 import { RedKeys } from "red_keys.slint";
 import { Shade } from "shade.slint";
 import { Dashboard, Loose, Picker, Sunbeam } from "dashboard.slint";
@@ -20,14 +22,14 @@ export component App inherits Window {
 
     /// The radio in the dashboard, or the radio alone.
     in property <bool> dashboard;
-    /// The faceplate: 0 the red one, 1 the blue one, 2 the silver one, 3 the chrome one.
+    /// The faceplate: 0 the red one, 1 the blue one, 2 the silver one, 3 the chrome one, 4 the cassette one.
     in property <int> model;
     /// Which one is being carried.
     in property <int> loose-model;
     in property <image> screen;
     /// The chrome one's display.
     in property <image> dots;
-    property <float> face-shape: root.model == 1 ? 594 / 1848 : root.model == 2 ? 560 / 1848 : root.model == 3 ? 562 / 1848 : 431 / 1400;
+    property <float> face-shape: root.model == 1 ? 594 / 1848 : root.model == 2 ? 560 / 1848 : root.model >= 3 ? 562 / 1848 : 431 / 1400;
     /// A faceplate sits in the slot.
     in property <bool> fitted: true;
     /// A faceplate is being carried to or from the slot.
@@ -69,6 +71,27 @@ export component App inherits Window {
     in property <bool> loud;
     in property <bool> mute;
     in property <bool> disc;
+    /// A disc is in the drive, and how long its next way in or out takes.
+    in property <bool> disc-in;
+    in property <duration> disc-travel;
+    property <float> disc-way: root.disc-in ? 1 : 0;
+    animate disc-way { duration: root.disc-travel; }
+    // The cassette radio's.
+    in property <string> written;
+    in property <float> place;
+    in property <[int]> gains: [0, 0, 0, 0, 0];
+    in property <angle> tune-angle;
+    /// 0 out of sight, 1 waiting in the opening, 2 in.
+    in property <int> tape-pose;
+    in property <duration> tape-travel;
+    in property <int> tape-source: -1;
+    /// One tape is leaving for another.
+    in property <bool> tape-changing;
+    callback tune-down(float, float);
+    callback tune-moved(float, float);
+    callback tune-up();
+    callback tune-wheel(float);
+    callback slide(int, int);
     in property <bool> shuffle;
     in property <bool> repeat;
     in property <bool> repeat-one;
@@ -105,7 +128,7 @@ export component App inherits Window {
             width: 1400 * root.v; height: 1810 * root.v; x: 0; y: 0;
             v: root.v; empty: !root.fitted; busy: root.changing; hint: root.change-hint;
             dusk: root.dusk; hour-hint: root.night ? root.day-hint : root.night-hint;
-            glow: root.model == 0 ? #ff2a20 : #3d8dff; glow-light: root.fitted ? root.light : 0;
+            glow: root.model == 0 ? #ff2a20 : root.model == 4 ? #ff8a30 : #3d8dff; glow-light: root.fitted ? root.light : 0;
             turn-hour => { root.turn-hour(); }
             pick => { root.pick(); }
         }
@@ -241,6 +264,37 @@ export component App inherits Window {
             key-down(k) => { root.key-down(k); }
             key-up(k) => { root.key-up(k); }
             wheel(d) => { root.wheel(d); }
+        }
+
+        if root.fitted && root.model == 4: PhilipsFace {
+            x: root.dashboard ? 212 * root.v : 0;
+            y: root.dashboard ? 1072 * root.v : 0;
+            u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 562);
+            light: root.light; gloom: root.gloom; down: root.down;
+            playing: root.playing; place: root.place; gains: root.gains; written: root.written;
+            volume-angle: root.dial-angle; tune-angle: root.tune-angle;
+            tape-pose: root.tape-pose; tape-travel: root.tape-travel; tape-source: root.tape-source;
+            tape-changing: root.tape-changing;
+            key-down(k) => { root.key-down(k); }
+            key-up(k) => { root.key-up(k); }
+            wheel(d) => { root.wheel(d); }
+            dial-down(x, y) => { root.dial-down(x, y); }
+            dial-moved(x, y) => { root.dial-moved(x, y); }
+            dial-up => { root.dial-up(); }
+            tune-down(x, y) => { root.tune-down(x, y); }
+            tune-moved(x, y) => { root.tune-moved(x, y); }
+            tune-up => { root.tune-up(); }
+            tune-wheel(d) => { root.tune-wheel(d); }
+            slide(i, gain) => { root.slide(i, gain); }
+        }
+
+        // The cassette radio changes its tape instead.
+        if root.fitted && root.model != 4 && root.disc-way > 0 && root.disc-way < 1: DiscChange {
+            x: !root.dashboard ? 0 : (root.model == 0 ? 220 : 212) * root.v;
+            y: !root.dashboard ? 0 : (root.model == 1 ? 1063 : 1072) * root.v;
+            width: 0; height: 0;
+            u: root.model == 0 ? root.u : root.dashboard ? 976 / 1848 * root.v : root.width / 1848;
+            model: root.model; way: root.disc-way; gloom: root.gloom;
         }
 
         if root.dashboard: Loose {

@@ -1,8 +1,8 @@
-use onedin::core::{Button, Display, Input, Radio, Saved};
+use onedin::core::{Button, Display, Input, Radio, Saved, Source};
 use onedin::state::Model;
 use onedin::ui::{
     Chrome, DOTS, Dial, Meter, Picture, Pose, Press, Silver, Step, blue_button, chrome_button, fit, key_button,
-    meter_commands, name_button, silver_button, steps, text_commands,
+    meter_commands, name_button, philips_button, silver_button, steps, text_commands,
 };
 use std::time::Duration;
 
@@ -228,4 +228,13 @@ fn chrome_keys_and_pictures() {
     assert_ne!(chrome.dots(&radio.display(), ms(0)), still, "the spectrum moves");
     radio.handle(Input::Power);
     assert!(chrome.dots(&radio.display(), ms(50)).iter().all(|d| *d == 0), "dark when off");
+}
+
+#[test]
+fn cassette_keys() {
+    assert_eq!(philips_button(Button::Eject), Button::Tape);
+    assert_eq!(philips_button(Button::Prev), Button::Left);
+    assert_eq!(philips_button(Button::Dial), Button::Enter);
+    let bands = ["usb", "spotify", "cd"].map(name_button);
+    assert_eq!(bands, [Source::Usb, Source::Spotify, Source::Cd].map(|s| Some(Button::Go(s))));
 }

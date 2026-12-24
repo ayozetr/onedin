@@ -1,10 +1,26 @@
 use super::{BANDS, CHANNELS};
-use crate::core::{Eq3, MAX_VOLUME};
+use crate::core::{Eq3, Graphic, MAX_VOLUME};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 const RAMP_SECS: f32 = 0.010;
 /// The middle of each band of the spectrum, in Hz.
 const CENTRES: [f64; BANDS] = [60.0, 150.0, 400.0, 1000.0, 2400.0, 5000.0, 9000.0, 14_000.0];
+
+/// The middle of what each slider of the graphic equaliser moves, in Hz.
+const SLIDERS: [f64; 5] = [60.0, 250.0, 1000.0, 3500.0, 10_000.0];
+
+/// Everything that colours the sound.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tone {
+    pub eq: Eq3,
+    pub graphic: Graphic,
+}
+
+impl From<Eq3> for Tone {
+    fn from(eq: Eq3) -> Self {
+        Self { eq, ..Self::default() }
+    }
+}
 
 /// One dB per step, and silence at zero.
 pub fn volume_gain(volume: u8) -> f32 {
@@ -25,8 +41,8 @@ pub struct Dsp {
 }
 
 impl Dsp {
-    pub fn new(rate: u32, eq: Eq3, gain: f32) -> Self {
-        Self { rate: rate as f32, chain: Chain::new(rate as f32, eq), old: None, gain }
+    pub fn new(rate: u32, tone: impl Into<Tone>, gain: f32) -> Self {
+        Self { rate: rate as f32, chain: Chain::new(rate as f32, tone.into()), old: None, gain }
     }
 
     pub fn gain(&self) -> f32 {
@@ -37,13 +53,14 @@ impl Dsp {
     pub fn reset(&mut self) {
         self.gain = 0.0;
         self.old = None;
-        self.chain = Chain::new(self.rate, self.chain.eq);
+        self.chain = Chain::new(self.rate, self.chain.tone);
     }
 
     /// Never allocates, so it is safe in the audio callback.
-    pub fn process(&mut self, frames: &mut [f32], eq: Eq3, target: f32) {
-        if eq != self.chain.eq && self.old.is_none() {
-            let new = Chain::new(self.rate, eq);
+    pub fn process(&mut self, frames: &mut [f32], tone: impl Into<Tone>, target: f32) {
+        let tone = tone.into();
+        if tone != self.chain.tone && self.old.is_none() {
+            let new = Chain::new(self.rate, tone);
             self.old = Some((std::mem::replace(&mut self.chain, new), 1.0));
         }
         let step = 1.0 / (RAMP_SECS * self.rate);
@@ -66,25 +83,34 @@ impl Dsp {
 }
 
 struct Chain {
-    eq: Eq3,
+    tone: Tone,
     /// Lowers everything by the biggest boost, so boosting does not clip.
     headroom: f64,
-    bands: [Option<Biquad>; 3],
+    bands: [Option<Biquad>; 8],
 }
 
 impl Chain {
-    fn new(rate: f32, eq: Eq3) -> Self {
+    fn new(rate: f32, tone: Tone) -> Self {
+        let Tone { eq, graphic: [a, b, c, d, e] } = tone;
         let rate = f64::from(rate);
         let band = |db: i8, make: fn(f64, f64) -> [f64; 5], freq: f64| {
             (db != 0).then(|| Biquad { c: make(10f64.powf(f64::from(db) / 40.0), TAU * freq / rate), z: [[0.0; 2]; 2] })
         };
-        let bands =
-            [band(eq.bass, low_shelf, 100.0), band(eq.mid, peak, 1000.0), band(eq.treble, high_shelf, 10_000.0)];
+        let bands = [
+            band(eq.bass, low_shelf, 100.0),
+            band(eq.mid, peak, 1000.0),
+            band(eq.treble, high_shelf, 10_000.0),
+            band(a, peak, SLIDERS[0]),
+            band(b, peak, SLIDERS[1]),
+            band(c, peak, SLIDERS[2]),
+            band(d, peak, SLIDERS[3]),
+            band(e, peak, SLIDERS[4]),
+        ];
         let loudest = (0..96)
             .map(|i| 20.0 * 1000f64.powf(f64::from(i) / 95.0))
             .map(|f| bands.iter().flatten().map(|b| b.magnitude(TAU * f / rate)).product::<f64>())
             .fold(1.0, f64::max);
-        Self { eq, headroom: 1.0 / loudest, bands }
+        Self { tone, headroom: 1.0 / loudest, bands }
     }
 
     fn run(&mut self, input: [f32; CHANNELS]) -> [f32; CHANNELS] {

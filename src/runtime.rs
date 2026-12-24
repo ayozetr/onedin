@@ -1,6 +1,6 @@
 //! Carries out what the radio decides, and tells it what happened.
 use crate::audio::{AudioEvent, Engine};
-use crate::core::{self, Command, Display, Eq3, Input, PlayerEvent, Radio, Source, Track};
+use crate::core::{self, Command, Display, Eq3, Graphic, Input, PlayerEvent, Radio, Source, Track};
 use crate::disc::Drive;
 use crate::library::{Library, Queue};
 use crate::publish::{Publisher, Request};
@@ -23,6 +23,7 @@ pub trait Output {
     fn set_playing(&self, on: bool);
     fn set_volume(&self, volume: u8);
     fn set_eq(&self, eq: Eq3);
+    fn set_graphic(&self, graphic: Graphic);
 }
 
 impl Output for std::sync::Arc<Engine> {
@@ -43,6 +44,9 @@ impl Output for std::sync::Arc<Engine> {
     }
     fn set_eq(&self, eq: Eq3) {
         Engine::set_eq(self, eq);
+    }
+    fn set_graphic(&self, graphic: Graphic) {
+        Engine::set_graphic(self, graphic);
     }
 }
 
@@ -75,6 +79,11 @@ pub enum Effect {
     Quit,
     /// Read this folder and answer with `Message::Scanned`; watch it from now on.
     Scan(PathBuf),
+}
+
+/// The sliders work only on the radio that has them.
+fn sliders(model: Model, graphic: Graphic) -> Graphic {
+    if model == Model::Dc480 { graphic } else { Graphic::default() }
 }
 
 /// One place that music comes from.
@@ -127,6 +136,7 @@ impl<O: Output> Runtime<O> {
         // Before anything can play, or it would start at full volume.
         output.set_volume(saved.volume);
         output.set_eq(saved.eq);
+        output.set_graphic(sliders(state.model, saved.graphic));
         let folder = saved.folder.clone().unwrap_or_else(state::default_music);
         let resume = saved.track.clone().map(|t| (t, Duration::from_secs(saved.position_secs)));
         let mut radio = Radio::new(saved.clone());
@@ -202,6 +212,11 @@ impl<O: Output> Runtime<O> {
                 self.save();
             }
             Message::Fitted(model) => {
+                let graphic = self.radio.saved().graphic;
+                let (old, new) = (sliders(self.state.model, graphic), sliders(model, graphic));
+                if old != new {
+                    self.output.set_graphic(new);
+                }
                 self.state.model = model;
                 self.input(Input::Face(model.make()));
                 self.save();
@@ -263,6 +278,7 @@ impl<O: Output> Runtime<O> {
                     }
                     (self.effect)(Effect::Eject);
                 }
+                Command::SetGraphic(graphic) => self.output.set_graphic(sliders(self.state.model, graphic)),
                 Command::Quit => {
                     self.save();
                     self.output.stop();
@@ -601,6 +617,9 @@ mod tests {
             self.add(format!("volume {v}"));
         }
         fn set_eq(&self, _: Eq3) {}
+        fn set_graphic(&self, g: Graphic) {
+            self.add(format!("graphic {g:?}"));
+        }
     }
 
     struct Rig {
@@ -716,6 +735,19 @@ mod tests {
         let log = r.log();
         assert!(log.contains(&"playing true".into()) && !log.iter().any(|l| l.starts_with("play ")), "{log:?}");
         assert_eq!(state::load(&r.dir.path().join("state.toml")).model, Model::Deh09bt);
+    }
+
+    #[test]
+    fn only_the_cassette_radio_has_sliders() {
+        let mut r = rig(&ABC, Saved { graphic: [3, 0, 0, 0, -2], ..Saved::default() }, "");
+        assert!(r.log().contains(&"graphic [0, 0, 0, 0, 0]".into()));
+        r.run.handle(Message::Fitted(Model::Dc480));
+        assert_eq!(r.log(), ["graphic [3, 0, 0, 0, -2]"]);
+        r.run.handle(Message::Input(Input::Slider(0, 5)));
+        assert_eq!(r.log(), ["graphic [5, 0, 0, 0, -2]"]);
+        r.run.handle(Message::Fitted(Model::DehP7600mp));
+        assert_eq!(r.log(), ["graphic [0, 0, 0, 0, 0]"]);
+        assert_eq!(state::load(&r.dir.path().join("state.toml")).radio.graphic, [5, 0, 0, 0, -2]);
     }
 
     #[test]

@@ -1,8 +1,10 @@
 use super::oel::Panel;
-use super::press::{HOLD, Press, blue_button, button_name, chrome_button, key_button, name_button, silver_button};
+use super::press::{
+    HOLD, Press, blue_button, button_name, chrome_button, key_button, name_button, philips_button, silver_button,
+};
 use super::{Chrome, DOTS, Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands};
 use crate::audio::Engine;
-use crate::core::{Button, Command, Display, Input, Repeat, Source};
+use crate::core::{Button, Command, Display, Input, Repeat, Source, Tape};
 use crate::disc;
 use crate::library::watch;
 use crate::oel::WIDTH;
@@ -32,17 +34,21 @@ const BEAT: Duration = Duration::from_millis(100);
 const BEATS: u32 = 4;
 /// From day to night, or back.
 const SUNSET: Duration = Duration::from_millis(4200);
+/// A disc's way in or out, with the faceplate folding for it.
+const DISC: Duration = Duration::from_millis(3400);
+const TAPE: Duration = Duration::from_millis(800);
 /// How long the last save may take before the window closes anyway.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The faceplates to choose from, in the order they are listed.
-const MODELS: [Model; 5] = [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::CqDf801u, Model::None];
+const MODELS: [Model; 6] =
+    [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::CqDf801u, Model::Dc480, Model::None];
 
 /// Width over height.
 fn aspect(view: View, model: Model) -> f32 {
     match (view, model) {
         (View::Radio, Model::DehP7600mp) => 1848.0 / 594.0,
         (View::Radio, Model::Dfx888) => 1848.0 / 560.0,
-        (View::Radio, Model::CqDf801u) => 1848.0 / 562.0,
+        (View::Radio, Model::CqDf801u | Model::Dc480) => 1848.0 / 562.0,
         (View::Radio, _) => 1400.0 / 431.0,
         (View::Dashboard, _) => 1400.0 / 1810.0,
     }
@@ -76,6 +82,10 @@ impl Shape {
 
     fn is_chrome(&self) -> bool {
         self.model.get() == Model::CqDf801u
+    }
+
+    fn is_philips(&self) -> bool {
+        self.model.get() == Model::Dc480
     }
 
     fn width(&self) -> &Cell<Option<f32>> {
@@ -119,6 +129,7 @@ fn face_number(model: Model) -> i32 {
         Model::DehP7600mp => 1,
         Model::Dfx888 => 2,
         Model::CqDf801u => 3,
+        Model::Dc480 => 4,
         Model::Deh09bt | Model::None => 0,
     }
 }
@@ -172,9 +183,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let display = runtime.display();
                 if previous.as_ref() != Some(&display) {
                     *shown.lock().expect("no panics while holding it") = Some(display.clone());
-                    let next = display.clone();
+                    let (next, shown) = (display.clone(), shown.clone());
                     // Fails only when the window is already gone.
-                    let _ = weak.upgrade_in_event_loop(move |app| show(&app, &next));
+                    let _ = weak.upgrade_in_event_loop(move |app| {
+                        show(&app, &next);
+                        tape(&app, &next, &shown);
+                    });
                     previous = Some(display);
                 }
             }
@@ -268,6 +282,53 @@ fn show(app: &App, display: &Display) {
     app.set_loud(display.loud);
     app.set_mute(display.volume == 0);
     app.set_disc(display.source == Source::Cd);
+    if app.get_disc_in() != display.disc.is_some() {
+        // One that was there from the start is just there.
+        let seen = display.disc != Some(false) && app.get_fitted();
+        app.set_disc_travel(if seen { DISC.as_millis() as i64 } else { 0 });
+        app.set_disc_in(display.disc.is_some());
+    }
+    let length = display.length.as_secs_f32();
+    app.set_place(if length > 0.0 { display.elapsed.as_secs_f32() / length } else { 0.0 });
+    app.set_gains(ModelRc::new(VecModel::from(display.graphic.map(i32::from).to_vec())));
+}
+
+/// The cassette radio's tape. Every source is another tape, so one leaves before the next goes in.
+fn tape(app: &App, display: &Display, shown: &Arc<Mutex<Option<Display>>>) {
+    if app.get_tape_changing() {
+        return;
+    }
+    let source = match display.source {
+        Source::Usb => 0,
+        Source::Cd => 1,
+        Source::Spotify => 2,
+    };
+    app.set_tape_travel(TAPE.as_millis() as i64);
+    if app.get_tape_source() != source && app.get_tape_pose() != 0 {
+        app.set_tape_changing(true);
+        app.set_tape_pose(0);
+        let (weak, shown) = (app.as_weak(), shown.clone());
+        Timer::single_shot(TAPE, move || {
+            let Some(app) = weak.upgrade() else { return };
+            app.set_tape_changing(false);
+            // Much may have happened meanwhile.
+            let now = shown.lock().expect("no panics while holding it").clone();
+            if let Some(display) = now {
+                tape(&app, &display, &shown);
+            }
+        });
+        return;
+    }
+    app.set_tape_source(source);
+    app.set_tape_pose(match display.tape {
+        Tape::Missing => 0,
+        Tape::Out => 1,
+        Tape::In => 2,
+    });
+    // What is written on a label stays there without power.
+    if display.on {
+        app.set_written(display.written.as_str().into());
+    }
 }
 
 /// Asks for a clean exit, and makes sure of it.
@@ -313,11 +374,11 @@ fn gestures(
             let button = if shape.is_silver() { silver_button(key, presets) } else { key };
             press.borrow_mut().down(button);
             weak.unwrap().set_down(button_name(key).into());
-            let panasonic = shape.is_silver() || shape.is_chrome();
+            let quiet = shape.is_silver() || shape.is_chrome() || shape.is_philips();
             let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
             timer.start(TimerMode::SingleShot, HOLD, move || {
                 let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
-                let input = press.borrow_mut().held(presets, panasonic);
+                let input = press.borrow_mut().held(presets, quiet);
                 if let Some(input) = input {
                     send(input);
                 }
@@ -336,11 +397,11 @@ fn gestures(
         })
     };
     let turn = {
-        let (dial, weak, send) = (dial.clone(), app.as_weak(), send.clone());
+        let (dial, weak, send, shape) = (dial.clone(), app.as_weak(), send.clone(), shape.clone());
         Rc::new(move |steps: i32| {
             if steps != 0 {
                 weak.unwrap().set_dial_angle(dial.borrow().angle());
-                send(Input::Turn(steps));
+                send(if shape.is_philips() { Input::Knob(steps) } else { Input::Turn(steps) });
             }
         })
     };
@@ -437,22 +498,70 @@ fn gestures(
         let (dial, send, shape) = (dial.clone(), send.clone(), shape.clone());
         app.on_dial_up(move || {
             if dial.borrow_mut().up() {
-                send(Input::Press(if shape.is_blue() { Button::Pause } else { Button::Dial }));
+                send(Input::Press(if shape.is_blue() || shape.is_philips() { Button::Pause } else { Button::Dial }));
             }
         });
     }
     {
         let (dial, turn) = (dial.clone(), turn.clone());
-        // Touchpads send many small movements; add them up to whole notches.
-        let rest = RefCell::new(0f32);
+        let rest = Cell::new(0.0);
         app.on_wheel(move |delta| {
-            let mut rest = rest.borrow_mut();
-            *rest += delta / 60.0;
-            let steps = if delta.abs() >= 30.0 { delta.signum() } else { rest.trunc() };
-            *rest = if delta.abs() >= 30.0 { 0.0 } else { *rest - steps };
-            dial.borrow_mut().turn(steps as i32);
-            turn(steps as i32);
+            let steps = notches(&rest, delta);
+            dial.borrow_mut().turn(steps);
+            turn(steps);
         });
+    }
+    // The cassette radio's second knob; pressed, it is a key.
+    let tuner = Rc::new(RefCell::new(Dial::default()));
+    let tune = {
+        let (tuner, weak, send) = (tuner.clone(), app.as_weak(), send.clone());
+        Rc::new(move |steps: i32| {
+            if steps != 0 {
+                weak.unwrap().set_tune_angle(tuner.borrow().angle());
+                send(Input::Tune(steps));
+            }
+        })
+    };
+    {
+        let (tuner, down) = (tuner.clone(), down.clone());
+        app.on_tune_down(move |x, y| {
+            tuner.borrow_mut().down(x, y);
+            down(Button::Enter);
+        });
+    }
+    {
+        let (tuner, tune) = (tuner.clone(), tune.clone());
+        let (press, timer, send) = (press.clone(), timer.clone(), send.clone());
+        app.on_tune_moved(move |x, y| {
+            let steps = tuner.borrow_mut().moved(x, y);
+            if steps != 0 {
+                timer.stop();
+                let input = press.borrow_mut().cancel();
+                if let Some(input) = input {
+                    send(input);
+                }
+            }
+            tune(steps);
+        });
+    }
+    {
+        let (tuner, up) = (tuner.clone(), up.clone());
+        app.on_tune_up(move || {
+            tuner.borrow_mut().up();
+            up();
+        });
+    }
+    {
+        let rest = Cell::new(0.0);
+        app.on_tune_wheel(move |delta| {
+            let steps = notches(&rest, delta);
+            tuner.borrow_mut().turn(steps);
+            tune(steps);
+        });
+    }
+    {
+        let send = send.clone();
+        app.on_slide(move |n, gain| send(Input::Slider(n as usize, gain as i8)));
     }
     {
         let (weak, down, tx, shape) = (app.as_weak(), down, tx.clone(), shape.clone());
@@ -549,6 +658,7 @@ fn gestures(
                 Some(_) if shape.model.get() != Model::Deh09bt && text.as_str() == " " => Some(Button::Pause),
                 Some(button) if shape.is_blue() => blue_button(button),
                 Some(button) if shape.is_chrome() => Some(chrome_button(button)),
+                Some(button) if shape.is_philips() => Some(philips_button(button)),
                 button => button,
             };
             let Some(button) = button else { return false };
@@ -572,6 +682,17 @@ fn gestures(
             send(input);
         }
     }
+}
+
+/// Whole notches of a mouse wheel. Touchpads send many small movements, which add up to them.
+fn notches(rest: &Cell<f32>, delta: f32) -> i32 {
+    if delta.abs() >= 30.0 {
+        rest.set(0.0);
+        return delta.signum() as i32;
+    }
+    let sum = rest.get() + delta / 60.0;
+    rest.set(sum.fract());
+    sum.trunc() as i32
 }
 
 /// Choosing a faceplate, and the show of changing it.
@@ -672,7 +793,8 @@ fn meter(
     timer.start(TimerMode::Repeated, FRAME, move || {
         let display = shown.lock().expect("no panics while holding it").clone();
         let live = display.as_ref().is_some_and(|d| d.on);
-        engine.listen_to_spotify(live && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
+        let meters_show = !shape.is_philips();
+        engine.listen_to_spotify(live && meters_show && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
         *then = Instant::now();
@@ -720,6 +842,9 @@ fn meter(
             if let Some(picture) = chrome.picture(&display, passed, dot(0.503, DOTS.0)) {
                 app.set_dots(picture);
             }
+            return;
+        }
+        if !meters_show {
             return;
         }
         // Redrawing only on visible change keeps an idle window idle.
@@ -955,6 +1080,64 @@ const CHROME_EN: (Rows, Rows) = (
     ],
 );
 
+const PHILIPS_ES: (Rows, Rows) = (
+    [
+        ("FM  MW  LW", "Tu música, Spotify y CD"),
+        ("VOL  (↑ ↓)", "Volumen; al bajar del mínimo se apaga"),
+        ("Pulsar VOL  (Espacio)", "Pausa"),
+        ("TUN", "Recorrer la canción; en listas, moverse"),
+        ("Pulsar TUN  (F, Intro)", "Buscar y confirmar. Mantener: menú"),
+        ("◀◀  ▶▶  (← →)", "Canción. Mantener: avanzar"),
+        ("◀◀ en listas  (Esc)", "Volver"),
+        ("Expulsar  (J)", "Sacar la cinta y volver a meterla"),
+        ("Expulsar en CD", "Sacar el disco"),
+        ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+        ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
+    ],
+    [
+        ("GRAPHIC EQUALIZER", "60 Hz a 10 kHz, ±12 dB (no en Spotify)"),
+        ("Doble clic en él", "Dejar esa palanca a cero"),
+        ("MONO", "Aleatorio. Mantener: repetir"),
+        ("db", "Repetir: todo, una, no"),
+        ("ME/CR  (D)", "Título, artista, álbum, tiempo, hora"),
+        ("LOUD", "Super graves (no en Spotify)"),
+        ("Aguja del dial", "Por dónde va la canción"),
+        ("E", "Elegir la carpeta de música"),
+        ("B", "Spotify: listas o funciones en 1-6"),
+        ("V,  N", "Radio o salpicadero; día o noche"),
+        ("R  (bandeja)", "Quitar o cambiar la radio"),
+    ],
+);
+
+const PHILIPS_EN: (Rows, Rows) = (
+    [
+        ("FM  MW  LW", "Your music, Spotify and CD"),
+        ("VOL  (↑ ↓)", "Volume; below the minimum it is off"),
+        ("VOL, pressed  (Space)", "Pause"),
+        ("TUN", "Move through the song, or a list"),
+        ("TUN, pressed  (F, Enter)", "Browse and confirm. Hold: menu"),
+        ("◀◀  ▶▶  (← →)", "Song. Hold: seek"),
+        ("◀◀ in lists  (Esc)", "Back"),
+        ("Eject  (J)", "Take the tape out, and put it back"),
+        ("Eject on CD", "Eject the disc"),
+        ("Drag", "Move the window; edges: resize"),
+        ("P,  Ctrl+Q", "Power; quit"),
+    ],
+    [
+        ("GRAPHIC EQUALIZER", "60 Hz to 10 kHz, ±12 dB (not Spotify)"),
+        ("Double click on it", "Set that slider to zero"),
+        ("MONO", "Shuffle. Hold: repeat"),
+        ("db", "Repeat: all, one, off"),
+        ("ME/CR  (D)", "Title, artist, album, time, clock"),
+        ("LOUD", "Super bass (not Spotify)"),
+        ("The dial's needle", "How far the song is"),
+        ("E", "Choose the music folder"),
+        ("B", "Spotify: playlists or functions on 1-6"),
+        ("V,  N", "Radio or dashboard; day or night"),
+        ("R  (tray)", "Remove or change the radio"),
+    ],
+);
+
 fn help(app: &App, model: Model) {
     let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -1031,6 +1214,9 @@ fn help(app: &App, model: Model) {
     }
     if model == Model::CqDf801u {
         (left, right) = if spanish { CHROME_ES } else { CHROME_EN };
+    }
+    if model == Model::Dc480 {
+        (left, right) = if spanish { PHILIPS_ES } else { PHILIPS_EN };
     }
     let rows = |rows: Rows| {
         let rows: Vec<HelpRow> =

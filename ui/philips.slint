@@ -1,0 +1,238 @@
+// The cassette radio's face, drawn by art/philips.py. `u` is one unit of its 1848x562 grid.
+import { Pressed } from "pressed.slint";
+import { Shade } from "shade.slint";
+import "fonts/Kalam-Bold.ttf";
+
+/// A tape: out of sight, waiting in the opening, or in. It moves between them in `travel`.
+component Tape inherits Rectangle {
+    in property <length> u;
+    in property <int> pose;
+    in property <duration> travel;
+    in property <float> gloom;
+    in property <string> label;
+    in property <color> stripe;
+    /// 0 out of sight, 1 waiting, 2 in.
+    out property <float> way: root.pose;
+    animate way { duration: root.travel; easing: ease-in-out; }
+
+    property <float> held: 1 - min(1, root.way);
+    property <float> deep: max(0, root.way - 1);
+    // One unit of the tape itself, whose end is 640x104.
+    property <length> t: (1.06 - 0.11 * root.deep + 0.42 * root.held) * root.u;
+    property <length> top: (137 - 26 * root.deep + 250 * root.held) * root.u;
+    property <length> depth: (80 - 52 * root.deep + 70 * root.held) * root.u;
+    visible: root.way > 0;
+    opacity: 1 - max(0, root.held - 0.35) / 0.65;
+
+    Image {
+        x: 1182 * root.u - self.width / 2; y: root.top - root.depth; width: 640 * root.t; height: root.depth + 1px;
+        image-fit: fill; source: @image-url("philips/side.png");
+    }
+    Shade {
+        x: 1182 * root.u - self.width / 2; y: root.top - root.depth; width: 640 * root.t; height: root.depth + 1px;
+        image-fit: fill; source: @image-url("philips/side.png"); gloom: max(root.gloom, 0.5 * root.deep);
+    }
+    end := Rectangle {
+        x: 1182 * root.u - self.width / 2; y: root.top; width: 640 * root.t; height: 104 * root.t;
+        Image { width: 100%; height: 100%; source: @image-url("philips/end.png"); }
+        Rectangle { x: 36 * root.t; y: 80 * root.t; width: 568 * root.t; height: 5 * root.t; background: root.stripe; }
+        Text {
+            x: 50 * root.t; y: 10 * root.t; width: 540 * root.t; height: 72 * root.t;
+            horizontal-alignment: center; vertical-alignment: center;
+            overflow: elide; wrap: no-wrap;
+            text: root.label; color: #1d2440;
+            font-family: "Kalam"; font-weight: 700;
+            // Whoever wrote it made it fit.
+            font-size: clamp(540 / (0.54 * max(1, root.label.character-count)), 27, 50) * root.t;
+        }
+        Shade { width: 100%; height: 100%; source: @image-url("philips/end.png"); gloom: max(root.gloom * 0.7, 0.16 * root.deep); }
+    }
+}
+
+component Knob inherits Rectangle {
+    in property <length> u;
+    in property <angle> angle;
+    in property <float> gloom;
+    callback grabbed(float, float);
+    callback moved(float, float);
+    callback let-go();
+    callback wheel(float);
+    width: 200 * root.u; height: 200 * root.u;
+    Image {
+        width: 100%; height: 100%; source: @image-url("philips/ring.png");
+        transform-rotation: root.angle;
+        animate transform-rotation { duration: 70ms; }
+    }
+    Image { width: 100%; height: 100%; source: @image-url("philips/cap.png"); }
+    // Round, so it need not turn.
+    Shade { width: 100%; height: 100%; source: @image-url("philips/ring.png"); gloom: root.gloom; }
+    TouchArea {
+        mouse-cursor: grab;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) {
+                    root.grabbed((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u);
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.let-go(); }
+            }
+        }
+        moved => { root.moved((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u); }
+        scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+    }
+}
+
+export component PhilipsFace inherits Rectangle {
+    in property <length> u;
+    in property <float> light;
+    in property <float> gloom;
+    in property <string> down;
+    in property <bool> playing;
+    /// How much of the song has played, from 0 to 1.
+    in property <float> place;
+    /// Of the five sliders, in dB.
+    in property <[int]> gains;
+    in property <angle> volume-angle;
+    in property <angle> tune-angle;
+    in property <int> tape-pose;
+    in property <duration> tape-travel;
+    in property <bool> tape-changing;
+    in property <int> tape-source;
+    in property <string> written;
+    callback key-down(string);
+    callback key-up(string);
+    callback wheel(float);
+    callback dial-down(float, float);
+    callback dial-moved(float, float);
+    callback dial-up();
+    callback tune-down(float, float);
+    callback tune-moved(float, float);
+    callback tune-up();
+    callback tune-wheel(float);
+    callback slide(int, int);
+
+    property <bool> fine: root.width / 1phx > 1000;
+    width: 1848 * root.u; height: 562 * root.u;
+    Image { width: 100%; height: 100%; source: root.fine ? @image-url("philips/off.png") : @image-url("philips/off-small.png"); }
+    Shade { gloom: root.gloom; width: 100%; height: 100%; source: root.fine ? @image-url("philips/off.png") : @image-url("philips/off-small.png"); }
+    WindowMoveArea {
+        width: 100%; height: 100%;
+        TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }
+    }
+    Rectangle {
+        width: 100%; height: 100%;
+        opacity: root.light;
+        animate opacity { duration: 350ms; }
+        Image { width: 100%; height: 100%; source: root.fine ? @image-url("philips/lit.png") : @image-url("philips/lit-small.png"); }
+    }
+    // The needle moves along the dial with the song.
+    needle := Rectangle {
+        x: (972 + 526 * clamp(root.place, 0, 1)) * root.u; y: 355 * root.u; width: 28 * root.u; height: 29 * root.u;
+        animate x { duration: 220ms; easing: ease-out; }
+        Rectangle {
+            width: 100%; height: 100%; border-radius: 2 * root.u;
+            background: @linear-gradient(180deg, #b5441a, #7c2c10);
+        }
+        Rectangle {
+            width: 100%; height: 100%; border-radius: 2 * root.u;
+            opacity: root.light;
+            animate opacity { duration: 350ms; }
+            background: @linear-gradient(180deg, #ffa04a, #ff5e22);
+            drop-shadow-blur: 16 * root.u; drop-shadow-color: #ff6a20c0;
+        }
+    }
+    for arrow in [
+        { d: "M1660 372L1699 356V388Z", on: false }, { d: "M1761 372L1722 356V388Z", on: true },
+    ]: Path {
+        width: 100%; height: 100%; viewbox-width: 1848; viewbox-height: 562;
+        commands: arrow.d; fill: #7fe6dc;
+        opacity: arrow.on && root.playing ? max(0.25, root.light) : 0.2;
+        animate opacity { duration: 250ms; }
+    }
+    // Without a tape there is no label to read.
+    if root.tape-pose == 0 && !root.tape-changing && root.light > 0: Text {
+        x: 684 * root.u; y: 300 * root.u; width: 204 * root.u; height: 60 * root.u;
+        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+        text: root.written; color: #ff9a45; font-size: 27 * root.u; font-weight: 600; opacity: root.light;
+    }
+
+    for centre[i] in [94, 200, 312, 422, 535]: slot := Rectangle {
+        property <int> gain: root.gains[i];
+        property <float> cap: 154 - self.gain * 50 / 12;
+        animate cap { duration: 60ms; }
+        function pull(y: length) {
+            root.slide(i, clamp(round((154 - 70 - y / root.u) * 12 / 50), -12, 12));
+        }
+        x: (centre - 40) * root.u; y: 70 * root.u; width: 80 * root.u; height: 166 * root.u;
+        // The lines show below the slider.
+        Rectangle {
+            x: 10 * root.u; width: 60 * root.u; y: (slot.cap - 70) * root.u; height: (232 - slot.cap) * root.u;
+            clip: true;
+            Image { x: 0; y: (74 - slot.cap) * root.u; width: 60 * root.u; height: 158 * root.u; source: @image-url("philips/lines.png"); opacity: 1 - root.gloom * 0.8; }
+        }
+        Image { x: 0; y: (slot.cap - 70 - 36) * root.u; width: 80 * root.u; height: 80 * root.u; source: @image-url("philips/slider.png"); }
+        Shade { x: 0; y: (slot.cap - 70 - 36) * root.u; width: 80 * root.u; height: 80 * root.u; source: @image-url("philips/slider.png"); gloom: root.gloom; }
+        TouchArea {
+            mouse-cursor: ns-resize;
+            accessible-role: slider;
+            accessible-value: slot.gain;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { slot.pull(self.mouse-y); }
+            }
+            moved => { slot.pull(self.mouse-y); }
+            double-clicked => { root.slide(i, 0); }
+            scroll-event(e) => {
+                root.slide(i, clamp(slot.gain + (e.delta-y > 0 ? 1 : -1), -12, 12));
+                accept
+            }
+        }
+    }
+
+    Knob {
+        x: 51 * root.u; y: 318 * root.u; u: root.u; angle: root.tune-angle; gloom: root.gloom;
+        grabbed(x, y) => { root.tune-down(x, y); }
+        moved(x, y) => { root.tune-moved(x, y); }
+        let-go => { root.tune-up(); }
+        wheel(d) => { root.tune-wheel(d); }
+    }
+    Knob {
+        x: 381 * root.u; y: 318 * root.u; u: root.u; angle: root.volume-angle; gloom: root.gloom;
+        grabbed(x, y) => { root.dial-down(x, y); }
+        moved(x, y) => { root.dial-moved(x, y); }
+        let-go => { root.dial-up(); }
+        wheel(d) => { root.wheel(d); }
+    }
+
+    for spot in [
+        { id: "tape", x: 694, y: 68, w: 110, h: 160 },
+        { id: "left", x: 1660, y: 76, w: 77, h: 148 }, { id: "right", x: 1737, y: 76, w: 77, h: 148 },
+        { id: "usb", x: 708, y: 448, w: 116, h: 80 }, { id: "spotify", x: 842, y: 448, w: 116, h: 80 }, { id: "cd", x: 978, y: 448, w: 118, h: 80 },
+        { id: "func", x: 1334, y: 444, w: 80, h: 84 }, { id: "repeat", x: 1447, y: 444, w: 80, h: 84 }, { id: "disp", x: 1552, y: 444, w: 80, h: 84 },
+        { id: "eqex", x: 1663, y: 448, w: 122, h: 80 },
+    ] : Pressed {
+        u: root.u; light: root.light; tall: 562; id: spot.id;
+        picture: root.fine ? @image-url("philips/hot.png") : @image-url("philips/hot-small.png");
+        down: root.down == spot.id;
+        px: spot.x; py: spot.y; pw: spot.w; ph: spot.h;
+        pressed => { root.key-down(spot.id); }
+        released => { root.key-up(spot.id); }
+    }
+
+    // The tape comes out and goes in at a push, too.
+    TouchArea {
+        x: 814 * root.u; y: 48 * root.u; width: 737 * root.u; height: 200 * root.u;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { root.key-down("tape"); }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.key-up("tape"); }
+            }
+        }
+        scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+    }
+    Tape {
+        x: 0; y: 0; width: 100%; height: 100%;
+        u: root.u; pose: root.tape-pose; travel: root.tape-travel; gloom: root.gloom;
+        label: root.written;
+        stripe: root.tape-source == 2 ? #2fae5c : root.tape-source == 1 ? #3f7fd0 : #ee7a2c;
+    }
+}

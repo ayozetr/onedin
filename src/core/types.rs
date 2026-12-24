@@ -5,6 +5,8 @@ use std::time::Duration;
 /// Characters on the LCD's main line.
 pub const LCD_WIDTH: usize = 12;
 pub const MAX_VOLUME: u8 = 62;
+/// What the sliders of the graphic equaliser reach, in dB.
+pub const GRAPHIC_LIMIT: i8 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Source {
@@ -82,6 +84,12 @@ pub enum Button {
     Mute,
     Brighter,
     Dimmer,
+    // And those of the cassette one.
+    /// Straight to a source.
+    Go(Source),
+    Repeat,
+    /// Pushes the tape out, or back in.
+    Tape,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -91,6 +99,9 @@ pub enum Repeat {
     All,
     One,
 }
+
+/// The sliders at 60, 250, 1000, 3500 and 10 000 Hz, in dB.
+pub type Graphic = [i8; 5];
 
 /// Band gains in dB, each within -6..=6.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -153,6 +164,12 @@ pub enum Input {
     Hold(Button),
     HoldEnd(Button),
     Turn(i32),
+    /// A volume knob that switches the radio off below its minimum.
+    Knob(i32),
+    /// The tuning knob, which moves through the song.
+    Tune(i32),
+    /// A slider of the graphic equaliser, and its new gain.
+    Slider(usize, i8),
     Tick(Duration),
     Clock {
         hour: u8,
@@ -182,6 +199,7 @@ pub enum Command {
     SetRepeat(Repeat),
     SetVolume(u8),
     SetEq(Eq3),
+    SetGraphic(Graphic),
     Browse(Option<EntryId>),
     Open(EntryId),
     PlayPreset(u8),
@@ -192,6 +210,16 @@ pub enum Command {
     Quit,
 }
 
+/// What plays, as the cassette radio shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tape {
+    /// There is no disc in the drive.
+    Missing,
+    /// Pushed out, it waits in the opening.
+    Out,
+    In,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Display {
     pub on: bool,
@@ -199,6 +227,8 @@ pub struct Display {
     pub text: String,
     /// The whole line that `text` is a part of.
     pub line: String,
+    /// The same line as it is written, not as segments show it.
+    pub written: String,
     /// The line answers a key: a message, a menu or a list.
     pub busy: bool,
     pub title: String,
@@ -221,6 +251,10 @@ pub struct Display {
     pub loud: bool,
     /// Hour and minute.
     pub clock: (u8, u8),
+    pub graphic: Graphic,
+    pub tape: Tape,
+    /// A disc is in the drive; `true` if it went in while the program ran.
+    pub disc: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,6 +264,7 @@ pub struct Saved {
     pub source: Source,
     pub volume: u8,
     pub eq: Eq3,
+    pub graphic: Graphic,
     pub shuffle: bool,
     pub repeat: Repeat,
     pub brightness: u8,
@@ -245,6 +280,7 @@ impl Default for Saved {
             source: Source::Usb,
             volume: 40,
             eq: Eq3::default(),
+            graphic: Graphic::default(),
             shuffle: false,
             repeat: Repeat::All,
             brightness: 3,

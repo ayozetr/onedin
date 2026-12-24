@@ -1,5 +1,5 @@
 //! The sound path without a sound card: a feeder and a mixer driven by hand.
-use onedin::audio::{AudioEvent, CHANNELS, Dsp, Feeder, FileReader, Mixer, Resample, Shared, volume_gain};
+use onedin::audio::{AudioEvent, CHANNELS, Dsp, Feeder, FileReader, Mixer, Resample, Shared, Tone, volume_gain};
 use onedin::core::Eq3;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -220,6 +220,27 @@ fn eq_shapes_and_never_clips() {
         let (_, residual) = purity(&run(all, f, 1.0), f, 48_000.0);
         assert!(residual < -80.0, "{f} Hz distorts: {residual:.1} dB");
     }
+}
+
+#[test]
+fn every_slider_moves_its_own_band() {
+    let flat = Tone::default();
+    let db = |tone: Tone, freq: f64| {
+        let mut s = sine(freq, 48_000, 1.0, 0.1);
+        Dsp::new(48_000, tone, 1.0).process(&mut s, tone, 1.0);
+        20.0 * (purity(&s, freq, 48_000.0).0 / 0.1).log10()
+    };
+    for (n, freq) in [60.0, 250.0, 1000.0, 3500.0, 10_000.0].into_iter().enumerate() {
+        let mut tone = flat;
+        tone.graphic[n] = -12;
+        assert!((db(tone, freq) + 12.0).abs() < 0.5, "{freq} Hz: {:.2} dB", db(tone, freq));
+        let far = if n < 3 { 18_000.0 } else { 40.0 };
+        assert!(db(tone, far).abs() < 0.5, "{freq} Hz moves {far} Hz by {:.2} dB", db(tone, far));
+    }
+    let all = Tone { graphic: [12; 5], ..flat };
+    let mut loud = sine(1000.0, 48_000, 0.5, 1.0);
+    Dsp::new(48_000, all, 1.0).process(&mut loud, all, 1.0);
+    assert!(loud.iter().all(|s| s.abs() <= 1.0));
 }
 
 #[test]

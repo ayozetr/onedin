@@ -27,6 +27,8 @@ pub enum Model {
     Dfx888,
     #[serde(rename = "CQ-DF801U")]
     CqDf801u,
+    #[serde(rename = "DC480")]
+    Dc480,
     #[serde(rename = "none")]
     None,
 }
@@ -37,6 +39,7 @@ impl Model {
         match self {
             Self::Deh09bt | Self::DehP7600mp => Some("PIONEER"),
             Self::Dfx888 | Self::CqDf801u => Some("PANASONIC"),
+            Self::Dc480 => Some("PHILIPS"),
             Self::None => None,
         }
     }

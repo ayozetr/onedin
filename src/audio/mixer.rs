@@ -38,7 +38,7 @@ fn click(rate: u32) -> Vec<f32> {
 
 impl Mixer {
     pub fn new(shared: Arc<Shared>, ring: rtrb::Consumer<f32>, rate: u32) -> Self {
-        let dsp = Dsp::new(rate, shared.eq(), 0.0);
+        let dsp = Dsp::new(rate, shared.tone(), 0.0);
         let click = click(rate);
         let clicks = shared.clicks.load(Relaxed);
         Self { shared, ring, dsp, spectrum: Spectrum::new(rate), click_at: click.len(), click, clicks }
@@ -61,7 +61,7 @@ impl Mixer {
         }
         out[count..].fill(0.0);
         self.shared.measure(&mut self.spectrum, &out[..count]);
-        self.dsp.process(&mut out[..count], self.shared.eq(), wanted);
+        self.dsp.process(&mut out[..count], self.shared.tone(), wanted);
         self.shared.played.fetch_add((count / CHANNELS) as u64, Relaxed);
         let clicks = self.shared.clicks.load(Relaxed);
         if clicks != self.clicks {

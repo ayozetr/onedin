@@ -1,5 +1,5 @@
 use super::{AudioError, AudioEvent, BANDS, CHANNELS, Feeder, Listener, Mixer, Shared};
-use crate::core::Eq3;
+use crate::core::{Eq3, Graphic};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat, StreamConfig};
 use std::path::{Path, PathBuf};
@@ -76,6 +76,10 @@ impl Engine {
 
     pub fn set_volume(&self, volume: u8) {
         self.shared.set_volume(volume);
+    }
+
+    pub fn set_graphic(&self, graphic: Graphic) {
+        self.shared.set_graphic(graphic);
     }
 
     pub fn set_eq(&self, eq: Eq3) {

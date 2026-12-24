@@ -1,4 +1,4 @@
-use crate::core::{Button, Input};
+use crate::core::{Button, Input, Source};
 use std::time::Duration;
 
 pub const HOLD: Duration = Duration::from_millis(600);
@@ -38,7 +38,7 @@ impl Press {
     }
 }
 
-const NAMES: [(&str, Button); 37] = [
+const NAMES: [(&str, Button); 42] = [
     ("src", Button::Src),
     ("phone", Button::Phone),
     ("band", Button::Band),
@@ -78,6 +78,12 @@ const NAMES: [(&str, Button); 37] = [
     ("mute", Button::Mute),
     ("brighter", Button::Brighter),
     ("dimmer", Button::Dimmer),
+    // The cassette one's.
+    ("tape", Button::Tape),
+    ("usb", Button::Go(Source::Usb)),
+    ("spotify", Button::Go(Source::Spotify)),
+    ("cd", Button::Go(Source::Cd)),
+    ("repeat", Button::Repeat),
 ];
 
 /// The button a faceplate key stands for.
@@ -119,6 +125,17 @@ pub fn chrome_button(button: Button) -> Button {
         Button::Dial => Button::Menu,
         Button::Prev => Button::Left,
         Button::Next => Button::Right,
+        other => other,
+    }
+}
+
+/// The cassette faceplate's key for a button of the red one.
+pub fn philips_button(button: Button) -> Button {
+    match button {
+        Button::Dial | Button::Search => Button::Enter,
+        Button::Prev => Button::Left,
+        Button::Next => Button::Right,
+        Button::Eject => Button::Tape,
         other => other,
     }
 }

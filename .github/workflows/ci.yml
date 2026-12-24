@@ -27,11 +27,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y $PACKAGES ffmpeg dbus
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: dbus-run-session -- cargo test --locked --no-fail-fast
 
+  # On pull requests only with the "appimage" label.
   appimage:
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'appimage')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -41,6 +45,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y $PACKAGES
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - run: cargo build --locked --release
       - name: Package
         run: |

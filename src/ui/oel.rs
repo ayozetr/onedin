@@ -1,5 +1,5 @@
 //! Keeps the blue faceplate's display up to date.
-use crate::core::{Display, Source};
+use crate::core::Display;
 use crate::oel::{Canvas, Clip, HEIGHT, Scene, WIDTH, clips, draw, enlarge};
 use crate::state::Layout;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};

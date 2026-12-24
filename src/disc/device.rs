@@ -65,7 +65,7 @@ impl Device {
 
     pub fn status(&self) -> io::Result<Status> {
         // The highest slot number means "the current one".
-        Ok(match self.number(DRIVE_STATUS, libc::c_int::MAX.into())? {
+        Ok(match self.number(DRIVE_STATUS, libc::c_int::MAX as libc::c_ulong)? {
             2 => Status::Open,
             3 => Status::Busy,
             4 => Status::Ready,

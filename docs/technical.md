@@ -10,6 +10,13 @@ Spotify is different: OneDIN only controls the desktop app, which makes the
 sound itself. The equaliser and the level meters therefore work with local
 files only.
 
+## Discs
+
+Audio CDs are read digitally, about eight seconds ahead, so a scratch can be
+read again before it is heard. Their tracks are called Track 1, Track 2 and so
+on; nothing is looked up online. Discs with files are mounted through UDisks2.
+Films on DVD do not play.
+
 ## Languages
 
 Rust for the program, Slint for the interface, Python to generate the artwork.

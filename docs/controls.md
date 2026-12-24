@@ -6,8 +6,15 @@ F1 shows these in the app, for the radio that is fitted.
 
 - **V** switches between the radio alone and the dashboard.
 - **R**, or a click on the tray, removes the radio or fits another.
+- **E** chooses the music folder.
 - **P** is power and **Ctrl+Q** quits.
 - Drag the radio to move the window, and its edges to resize it.
+
+## Discs
+
+With a disc drive, SRC also visits CD. A disc plays as soon as it goes in, and
+when it comes out the radio goes back to what it did before. Without a disc, CD
+says NO DISC, and the eject key opens the tray.
 
 ## Red: DEH-09BT
 
@@ -19,7 +26,7 @@ F1 shows these in the app, for the radio that is fitted.
 | — | D | Artist and title, title, artist, album, time, clock | |
 | Arrow | Esc or Backspace | Back | Dim the lights |
 | BAND | B | Spotify: playlists or functions on 1-6 | Quit |
-| Eject | E | Choose the music folder | |
+| Eject | J | Eject the disc; without one, choose the music folder | |
 | Track | ← → | Previous, next | Seek |
 | 1, 2 | 1, 2 | Previous, next folder (USB) | |
 | 3 | 3 | Back to the start of the song | |
@@ -43,7 +50,7 @@ To store a Spotify playlist: copy its link, press BAND, and hold 1-6.
 | AUDIO, EQ, EQ-EX | | Bass, mid and treble; next curve; super bass | |
 | FUNC | | Shuffle | Repeat |
 | NEWS/TA | T | Clock | |
-| OPEN | E | Choose the music folder | |
+| OPEN | J | Eject the disc; without one, choose the music folder | |
 | 1-6 | 1-6 | Spotify: playlists. USB: as on the red one | Spotify: store a link |
 
 To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.

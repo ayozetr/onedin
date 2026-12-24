@@ -99,7 +99,13 @@ pub struct Radio {
     on: bool,
     source: Source,
     usb: SourceState,
+    cd: SourceState,
     spotify: SourceState,
+    drive: Drive,
+    /// A disc is in, or was until a moment ago.
+    disc_in: bool,
+    /// Where to go when the disc comes out.
+    before: Source,
     eq: Eq3,
     brightness: u8,
     saved: Saved,
@@ -127,7 +133,12 @@ impl Radio {
                 repeat: saved.repeat,
                 ..SourceState::default()
             },
+            // Its volume is the USB's.
+            cd: SourceState { status: Some("LOADING"), ..SourceState::default() },
             spotify: SourceState { volume: MAX_VOLUME, ..SourceState::default() },
+            drive: Drive::Missing,
+            disc_in: false,
+            before: if saved.source == Source::Cd { Source::Usb } else { saved.source },
             eq: Eq3 { bass: limit(saved.eq.bass), mid: limit(saved.eq.mid), treble: limit(saved.eq.treble) },
             brightness: saved.brightness.clamp(1, 3),
             saved,
@@ -158,6 +169,7 @@ impl Radio {
                 return vec![];
             }
             Input::Face(on) => return self.face(on),
+            Input::Drive(drive) => return self.drive(drive),
             _ if !self.fitted => return vec![],
             Input::Power if self.on => return self.hold(Button::Src),
             Input::Power => return self.handle(Input::Press(Button::Src)),
@@ -166,6 +178,8 @@ impl Radio {
                 self.on = true;
                 return self.activate(self.source);
             }
+            // A disc comes out of a radio that is off, too.
+            Input::Press(Button::Eject) if self.has_disc() => {}
             _ if !self.on => return vec![],
             _ => {}
         }
@@ -188,7 +202,9 @@ impl Radio {
                 }
                 vec![]
             }
-            Input::Player(..) | Input::Clock { .. } | Input::Face(_) | Input::Power => unreachable!("handled above"),
+            Input::Player(..) | Input::Clock { .. } | Input::Face(_) | Input::Drive(_) | Input::Power => {
+                unreachable!("handled above")
+            }
         }
     }
 
@@ -233,9 +249,16 @@ impl Radio {
         }
     }
 
+    /// Shuffle and repeat.
+    pub fn modes(&self, source: Source) -> (bool, Repeat) {
+        let state = self.state(source);
+        (state.shuffle, state.repeat)
+    }
+
     fn state(&self, source: Source) -> &SourceState {
         match source {
             Source::Usb => &self.usb,
+            Source::Cd => &self.cd,
             Source::Spotify => &self.spotify,
         }
     }
@@ -243,41 +266,103 @@ impl Radio {
     fn state_mut(&mut self, source: Source) -> &mut SourceState {
         match source {
             Source::Usb => &mut self.usb,
+            Source::Cd => &mut self.cd,
             Source::Spotify => &mut self.spotify,
         }
     }
 
     fn activate(&mut self, source: Source) -> Vec<Command> {
         self.source = source;
-        self.show(source_name(source));
+        self.show(source.name());
         let mut commands = vec![Command::Activate(source)];
-        if source == Source::Usb {
+        if source != Source::Spotify {
+            let (shuffle, repeat) = self.modes(source);
             commands.extend([
                 Command::SetVolume(self.usb.volume),
                 Command::SetEq(self.eq),
-                Command::SetShuffle(self.usb.shuffle),
-                Command::SetRepeat(self.usb.repeat),
+                Command::SetShuffle(shuffle),
+                Command::SetRepeat(repeat),
             ]);
         }
         commands
     }
 
+    fn switch(&mut self, to: Source) -> Vec<Command> {
+        let old = self.source;
+        self.leave_mode();
+        self.seeking = None;
+        if to == Source::Cd {
+            self.before = old;
+        }
+        let mut commands = vec![Command::Deactivate(old)];
+        commands.extend(self.activate(to));
+        commands
+    }
+
+    fn has_disc(&self) -> bool {
+        matches!(self.drive, Drive::Disc { .. })
+    }
+
+    /// A disc that goes in plays; when it comes out, the radio goes back to what it did before.
+    fn drive(&mut self, drive: Drive) -> Vec<Command> {
+        if drive == Drive::Stuck {
+            if self.on {
+                self.show("EJECT ERROR");
+            }
+            return vec![];
+        }
+        let had_disc = self.disc_in;
+        self.drive = drive;
+        // On its way out, a disc may look busy for a moment.
+        self.disc_in = self.has_disc() || (had_disc && drive == Drive::Loading);
+        self.cd = SourceState { shuffle: self.cd.shuffle, repeat: self.cd.repeat, ..SourceState::default() };
+        self.cd.status = match drive {
+            Drive::Disc { playable: true, .. } => None,
+            Drive::Disc { .. } => Some("NO AUDIO"),
+            Drive::Loading => Some("LOADING"),
+            _ => Some("NO DISC"),
+        };
+        let here = self.source == Source::Cd;
+        match drive {
+            Drive::Disc { playable: true, inserted: true, .. } if !here => {
+                if self.on {
+                    return self.switch(Source::Cd);
+                }
+                (self.before, self.source) = (self.source, Source::Cd);
+            }
+            Drive::Disc { playable: true, inserted, .. } if here && (self.on || inserted) => {}
+            Drive::Disc { playable: false, inserted: true, .. } if self.on => {
+                self.show("NO AUDIO");
+                return vec![];
+            }
+            Drive::Missing | Drive::Open | Drive::Empty if here && (had_disc || drive == Drive::Missing) => {
+                if self.on {
+                    return self.switch(self.before);
+                }
+                self.source = self.before;
+                return vec![];
+            }
+            _ => return vec![],
+        }
+        // Without a faceplate the disc waits; putting one on starts it.
+        if !self.fitted {
+            return vec![];
+        }
+        self.on = true;
+        self.leave_mode();
+        self.activate(Source::Cd)
+    }
+
     fn press(&mut self, button: Button) -> Vec<Command> {
         match button {
-            Button::Src => {
-                let old = self.source;
-                self.leave_mode();
-                self.seeking = None;
-                let mut commands = vec![Command::Deactivate(old)];
-                commands.extend(self.activate(match old {
-                    Source::Usb => Source::Spotify,
-                    Source::Spotify => Source::Usb,
-                }));
-                commands
-            }
+            Button::Src => self.switch(match self.source {
+                Source::Usb if self.drive != Drive::Missing => Source::Cd,
+                Source::Usb | Source::Cd => Source::Spotify,
+                Source::Spotify => Source::Usb,
+            }),
             Button::Dial => self.confirm(),
             Button::Back => self.back(),
-            Button::Search if self.source == Source::Usb => {
+            Button::Search if self.source != Source::Spotify => {
                 self.mode = Mode::Browse { path: vec![], entries: None, selected: 0 };
                 self.clear_overlay();
                 vec![Command::Browse(None)]
@@ -296,7 +381,16 @@ impl Radio {
                 self.clear_overlay();
                 vec![]
             }
-            Button::Eject => vec![Command::PickFolder],
+            Button::Eject => match self.drive {
+                Drive::Disc { .. } | Drive::Open => {
+                    self.show("EJECT");
+                    vec![Command::Eject]
+                }
+                Drive::Empty if self.source == Source::Cd => vec![Command::Eject],
+                Drive::Loading => vec![],
+                _ => vec![Command::PickFolder],
+            },
+            Button::Folder => vec![Command::PickFolder],
             Button::Search | Button::Phone => self.unavailable(),
             Button::Prev => vec![Command::Prev],
             Button::Next => vec![Command::Next],
@@ -345,7 +439,7 @@ impl Radio {
         match (&self.mode, button) {
             (Mode::Normal, Button::Left) => vec![Command::Prev],
             (Mode::Normal, Button::Right) => vec![Command::Next],
-            (Mode::Normal, _) if self.source == Source::Spotify => self.unavailable(),
+            (Mode::Normal, _) if !self.has_folders() => self.unavailable(),
             (Mode::Normal, Button::Up) => vec![Command::FolderStep(1)],
             (Mode::Normal, _) => vec![Command::FolderStep(-1)],
             (_, Button::Left) => self.back(),
@@ -353,6 +447,14 @@ impl Radio {
             // Up raises a value, but goes back in a list.
             (Mode::Menu { editing: true, .. }, _) => self.turn(if button == Button::Up { 1 } else { -1 }),
             _ => self.turn(if button == Button::Up { -1 } else { 1 }),
+        }
+    }
+
+    fn has_folders(&self) -> bool {
+        match self.source {
+            Source::Usb => true,
+            Source::Cd => matches!(self.drive, Drive::Disc { audio: false, .. }),
+            Source::Spotify => false,
         }
     }
 
@@ -367,7 +469,7 @@ impl Radio {
     fn function(&mut self, n: u8) -> Vec<Command> {
         let source = self.source;
         match n {
-            1 | 2 if source == Source::Usb => vec![Command::FolderStep(if n == 1 { -1 } else { 1 })],
+            1 | 2 if self.has_folders() => vec![Command::FolderStep(if n == 1 { -1 } else { 1 })],
             3 => vec![Command::Restart],
             4 => vec![Command::PlayPause],
             5 => {
@@ -440,7 +542,8 @@ impl Radio {
     fn turn(&mut self, steps: i32) -> Vec<Command> {
         match &mut self.mode {
             Mode::Normal => {
-                let state = self.state_mut(self.source);
+                let source = if self.source == Source::Spotify { Source::Spotify } else { Source::Usb };
+                let state = self.state_mut(source);
                 let volume = (i32::from(state.volume) + steps).clamp(0, i32::from(MAX_VOLUME)) as u8;
                 let changed = volume != state.volume;
                 state.volume = volume;
@@ -583,7 +686,10 @@ impl Radio {
             PlayerEvent::Modes { shuffle, repeat } => (state.shuffle, state.repeat) = (shuffle, repeat),
             PlayerEvent::Volume(volume) => state.volume = volume.min(MAX_VOLUME),
             PlayerEvent::Loading => state.status = Some("LOADING"),
-            PlayerEvent::NoFiles => (state.status, state.playing) = (Some("NO FILES"), false),
+            PlayerEvent::NoFiles => {
+                let status = if source == Source::Cd { "NO AUDIO" } else { "NO FILES" };
+                (state.status, state.playing) = (Some(status), false);
+            }
             PlayerEvent::NoSpotify => (state.status, state.playing) = (Some("NO SPOTIFY"), false),
             PlayerEvent::Skipped => message = Some("SKIPPED".to_owned()),
             PlayerEvent::NoLink => message = Some("NO LINK".to_owned()),
@@ -606,7 +712,7 @@ impl Radio {
                 state.status.map(str::to_owned).unwrap_or_else(|| {
                     self.field_text(self.field)
                         .or_else(|| self.field_text(Field::Title))
-                        .unwrap_or_else(|| source_name(self.source).to_owned())
+                        .unwrap_or_else(|| self.source.name().to_owned())
                 })
             }
             Mode::Menu { selected, editing } => {
@@ -676,13 +782,6 @@ impl Radio {
     fn leave_mode(&mut self) {
         self.mode = Mode::Normal;
         self.line_age = Duration::ZERO;
-    }
-}
-
-fn source_name(source: Source) -> &'static str {
-    match source {
-        Source::Usb => "USB",
-        Source::Spotify => "SPOTIFY",
     }
 }
 

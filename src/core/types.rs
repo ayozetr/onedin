@@ -10,7 +10,38 @@ pub const MAX_VOLUME: u8 = 62;
 pub enum Source {
     #[default]
     Usb,
+    Cd,
     Spotify,
+}
+
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Usb => "USB",
+            Self::Cd => "CD",
+            Self::Spotify => "SPOTIFY",
+        }
+    }
+}
+
+/// The disc drive, as far as the radio cares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drive {
+    Missing,
+    Open,
+    Empty,
+    /// A disc is being looked at.
+    Loading,
+    Disc {
+        /// There is music on it.
+        playable: bool,
+        /// Music straight on the disc, so there are no folders.
+        audio: bool,
+        /// Put in while the program runs.
+        inserted: bool,
+    },
+    /// The disc would not come out.
+    Stuck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,6 +53,8 @@ pub enum Button {
     Disp,
     Back,
     Eject,
+    /// Choose the music folder; only on the keyboard.
+    Folder,
     Phone,
     Prev,
     Next,
@@ -120,6 +153,7 @@ pub enum Input {
         minute: u8,
     },
     Player(Source, PlayerEvent),
+    Drive(Drive),
     Entries(Vec<Entry>),
     /// On or off, from the keyboard.
     Power,
@@ -147,6 +181,8 @@ pub enum Command {
     PlayPreset(u8),
     StorePreset(u8),
     PickFolder,
+    /// Give the disc back, or take the tray in.
+    Eject,
     Quit,
 }
 

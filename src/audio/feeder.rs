@@ -1,4 +1,5 @@
-use super::{AudioError, CHANNELS, FileReader, Resample, Shared};
+use super::decode::Reader;
+use super::{AudioError, CHANNELS, Resample, Shared};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,9 +42,11 @@ pub struct Feeder {
     ring: rtrb::Producer<f32>,
     rate: u32,
     state: State,
-    reader: Option<FileReader>,
+    reader: Option<Reader>,
     resample: Option<Resample>,
     next: Option<PathBuf>,
+    /// The next track, opened early.
+    opened: Option<(PathBuf, Reader)>,
     decoded: Vec<f32>,
     ready: Vec<f32>,
     sent: usize,
@@ -63,6 +66,7 @@ impl Feeder {
             reader: None,
             resample: None,
             next: None,
+            opened: None,
             decoded: vec![],
             ready: vec![],
             sent: 0,
@@ -75,12 +79,12 @@ impl Feeder {
     /// Replaces whatever is playing.
     pub fn play(&mut self, path: &Path, from: Duration) -> Result<(), AudioError> {
         self.clear();
-        let mut reader = FileReader::open(path)?;
+        let mut reader = Reader::open(path)?;
         let offset = if !from.is_zero() && reader.seek(from) {
             from
         } else {
             if !from.is_zero() {
-                reader = FileReader::open(path)?;
+                reader = Reader::open(path)?;
             }
             Duration::ZERO
         };
@@ -94,6 +98,7 @@ impl Feeder {
     /// Stops and forgets everything, including the queued file.
     pub fn clear(&mut self) {
         self.next = None;
+        self.opened = None;
         self.reader = None;
         self.resample = None;
         self.state = State::Idle;
@@ -107,6 +112,9 @@ impl Feeder {
 
     pub fn queue_next(&mut self, path: Option<PathBuf>) {
         self.next = path;
+        if self.opened.as_ref().is_some_and(|(p, _)| self.next.as_ref() != Some(p)) {
+            self.opened = None;
+        }
         if self.state == State::WaitingForNext {
             self.state = State::Decoding;
         }
@@ -160,7 +168,16 @@ impl Feeder {
         if let Some(reader) = &mut self.reader {
             self.decoded.clear();
             if reader.read(&mut self.decoded) {
-                resample.push(&self.decoded, &mut self.ready);
+                if !self.decoded.is_empty() {
+                    resample.push(&self.decoded, &mut self.ready);
+                }
+                if self.opened.is_none()
+                    && reader.wants_next()
+                    && let Some(path) = &self.next
+                    && let Ok(next) = Reader::open(path)
+                {
+                    self.opened = Some((path.clone(), next));
+                }
                 return;
             }
             self.reader = None;
@@ -170,7 +187,8 @@ impl Feeder {
             self.state = State::Draining;
             return;
         };
-        match FileReader::open(&path) {
+        let opened = self.opened.take().filter(|(p, _)| *p == path);
+        match opened.map_or_else(|| Reader::open(&path), |(_, reader)| Ok(reader)) {
             Ok(reader) => {
                 // Same rate: the resampler runs on, so there is no seam between songs.
                 if reader.rate() != resample.from() {

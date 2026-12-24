@@ -1,4 +1,5 @@
 use super::CHANNELS;
+use crate::disc::{self, DiscReader};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -28,6 +29,48 @@ impl std::fmt::Display for AudioError {
 }
 
 impl std::error::Error for AudioError {}
+
+/// Whatever a path stands for: a file, or a track of an audio disc.
+pub enum Reader {
+    File(Box<FileReader>),
+    Disc(DiscReader),
+}
+
+impl Reader {
+    pub fn open(path: &Path) -> Result<Self, AudioError> {
+        match DiscReader::open(path) {
+            Some(disc) => disc.map(Self::Disc),
+            None => FileReader::open(path).map(|r| Self::File(Box::new(r))),
+        }
+    }
+
+    /// A disc's next track takes a moment to open, so it must be done before this one ends.
+    pub fn wants_next(&self) -> bool {
+        matches!(self, Self::Disc(r) if r.is_fetched())
+    }
+
+    pub fn rate(&self) -> u32 {
+        match self {
+            Self::File(r) => r.rate(),
+            Self::Disc(_) => disc::RATE,
+        }
+    }
+
+    /// Appends the next piece to `out`; a disc may need another call. False at the end.
+    pub fn read(&mut self, out: &mut Vec<f32>) -> bool {
+        match self {
+            Self::File(r) => r.read(out),
+            Self::Disc(r) => r.read(out),
+        }
+    }
+
+    pub fn seek(&mut self, to: Duration) -> bool {
+        match self {
+            Self::File(r) => r.seek(to),
+            Self::Disc(r) => r.seek(to),
+        }
+    }
+}
 
 /// Decodes one file to interleaved stereo at the file's own rate.
 pub struct FileReader {

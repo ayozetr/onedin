@@ -3545,6 +3545,7 @@ dependencies = [
  "cpal",
  "deunicode",
  "flate2",
+ "libc",
  "lofty",
  "notify",
  "rfd",

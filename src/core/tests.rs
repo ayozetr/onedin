@@ -435,3 +435,75 @@ fn blue_number_keys_are_playlists_on_spotify() {
     assert_eq!(r.handle(Press(Key(2))), vec![Command::FolderStep(1)]);
     assert_eq!(r.handle(Hold(Key(4))), vec![Command::PlayPause], "a slow press still counts");
 }
+
+const DISC: Drive = Drive::Disc { playable: true, audio: true, inserted: true };
+
+fn to_cd(c: &[Command]) -> bool {
+    c.contains(&Command::Activate(Source::Cd))
+}
+
+#[test]
+fn src_visits_the_disc_only_if_there_is_a_drive() {
+    let mut r = radio(U);
+    r.handle(Input::Drive(Drive::Empty));
+    assert!(to_cd(&r.handle(Press(Src))));
+    assert_eq!(text(&r), "CD");
+    r.handle(Tick(ms(2100)));
+    assert_eq!(text(&r), "NO DISC");
+    assert_eq!(r.handle(Press(Eject)), vec![Command::Eject], "opens the tray");
+    assert!(r.handle(Press(Src)).contains(&Command::Activate(S)));
+    assert!(r.handle(Press(Src)).contains(&Command::Activate(U)));
+    assert_eq!(r.handle(Press(Eject)), vec![Command::PickFolder]);
+    assert_eq!(r.handle(Press(Folder)), vec![Command::PickFolder]);
+}
+
+#[test]
+fn a_disc_takes_over_and_gives_back() {
+    for s in [U, S] {
+        let mut r = radio(s);
+        r.handle(Input::Drive(Drive::Loading));
+        let c = r.handle(Input::Drive(DISC));
+        assert_eq!(c[..2], [Command::Deactivate(s), Command::Activate(Source::Cd)]);
+        assert_eq!(r.handle(Press(Eject)), vec![Command::Eject]);
+        assert_eq!(r.handle(Input::Drive(Drive::Loading)), vec![]);
+        let c = r.handle(Input::Drive(Drive::Open));
+        assert_eq!(c[..2], [Command::Deactivate(Source::Cd), Command::Activate(s)]);
+    }
+}
+
+#[test]
+fn taking_out_a_disc_that_does_not_play_changes_nothing() {
+    let mut r = radio(U);
+    r.handle(Input::Drive(Drive::Disc { playable: true, audio: true, inserted: false }));
+    assert_eq!(r.display().source, U);
+    assert_eq!(r.handle(Input::Drive(Drive::Open)), vec![]);
+    let film = Drive::Disc { playable: false, audio: false, inserted: true };
+    assert_eq!(r.handle(Input::Drive(film)), vec![], "a film does not stop the music");
+    assert_eq!(text(&r), "NO AUDIO");
+}
+
+#[test]
+fn a_disc_turns_the_radio_on_but_waits_for_a_faceplate() {
+    let mut r = radio(U);
+    r.handle(Hold(Src));
+    assert!(to_cd(&r.handle(Input::Drive(DISC))) && r.display().on);
+    r.handle(Hold(Src));
+    assert_eq!(r.handle(Press(Eject)), vec![Command::Eject], "also when off");
+    let mut r = radio(U);
+    r.handle(Input::Face(false));
+    assert_eq!(r.handle(Input::Drive(DISC)), vec![]);
+    assert!(to_cd(&r.handle(Input::Face(true))));
+}
+
+#[test]
+fn an_audio_disc_has_no_folders_and_shares_the_volume() {
+    let mut r = radio(U);
+    r.handle(Turn(1));
+    r.handle(Input::Drive(DISC));
+    assert_eq!(r.handle(Press(Num(1))), vec![]);
+    assert_eq!(text(&r), "NOT AVAIL");
+    assert_eq!(r.handle(Turn(1)), vec![Command::SetVolume(42)]);
+    assert_eq!(r.saved().volume, 42);
+    r.handle(Input::Drive(Drive::Disc { playable: true, audio: false, inserted: true }));
+    assert_eq!(r.handle(Press(Num(1))), vec![Command::FolderStep(-1)]);
+}

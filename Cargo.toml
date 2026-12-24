@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 deunicode = "1"
 flate2 = "1"
+libc = "0.2"
 serde = { version = "1", features = ["derive"] }
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "wav", "pcm", "adpcm", "ogg", "vorbis", "opt-simd"] }
 rubato = "5"

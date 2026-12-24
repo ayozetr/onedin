@@ -11,6 +11,8 @@ const OTHER_AUDIO: [&str; 9] = ["wma", "opus", "ape", "wv", "aif", "aiff", "mpc"
 pub struct Library {
     tracks: Vec<Track>,
     skipped: usize,
+    /// One plain list, without folders or tags to group by.
+    plain: bool,
 }
 
 impl Library {
@@ -19,7 +21,12 @@ impl Library {
         let (mut files, mut skipped, mut seen) = (vec![], 0, HashSet::new());
         collect(root, &mut files, &mut skipped, &mut seen);
         files.sort_by_cached_key(|p| (p.parent().map(sort_key), p.parent().map(Path::to_owned), sort_key(p)));
-        Self { tracks: files.iter().map(|p| read_track(p)).collect(), skipped }
+        Self { tracks: files.iter().map(|p| read_track(p)).collect(), skipped, plain: false }
+    }
+
+    /// Tracks that come from elsewhere, in playing order.
+    pub fn from_tracks(tracks: Vec<Track>) -> Self {
+        Self { tracks, skipped: 0, plain: true }
     }
 
     /// In playing order: folder by folder, by file name.
@@ -35,6 +42,7 @@ impl Library {
         let entry = |label: &str, id| Entry { label: label.to_owned(), id };
         match id {
             None if self.tracks.is_empty() => vec![],
+            None if self.plain => songs(self.tracks.iter().collect()),
             None => vec![
                 entry("FOLDERS", EntryId::Folders),
                 entry("ARTISTS", EntryId::Artists),

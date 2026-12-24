@@ -70,7 +70,7 @@ impl Panel {
                 line: &self.line,
                 line_age: self.line_age,
                 busy: display.busy,
-                source: if display.source == Source::Usb { "USB" } else { "SPOTIFY" },
+                source: display.source.name(),
                 title: &display.title,
                 artist: &display.artist,
                 number: display.number,

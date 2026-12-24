@@ -4,7 +4,7 @@ A music player for Linux that looks and works like a Pioneer car stereo.
 
 ![The two radios, and one of them in the dashboard](docs/onedin.jpg)
 
-- Plays your own music, and controls Spotify.
+- Plays your own music and CDs, and controls Spotify.
 - Two radios: the red DEH-09BT and the blue DEH-P7600MP, with its original
   animations.
 - See the radio alone, or in a car's dashboard where you can swap it.

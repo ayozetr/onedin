@@ -3,6 +3,7 @@ use super::press::{HOLD, Press, blue_button, button_name, key_button, name_butto
 use super::{Dial, Meter, Pose, Step, meter_commands, steps, text_commands};
 use crate::audio::Engine;
 use crate::core::{Button, Command, Display, Input, Repeat, Source};
+use crate::disc;
 use crate::library::watch;
 use crate::oel::WIDTH;
 use crate::publish::{Publisher, Request};
@@ -198,10 +199,15 @@ fn connect(
     });
     let clipboard = || arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
     let watcher = Mutex::new(None);
+    let drive = {
+        let tx = tx.clone();
+        disc::watch(move |d| drop(tx.send(Message::Drive(d))))
+    };
     let effect = move |effect| match effect {
         Effect::Quit => {
             let _ = weak.upgrade_in_event_loop(|_| drop(slint::quit_event_loop()));
         }
+        Effect::Eject => drive.eject(),
         Effect::PickFolder => {
             let tx = tx.clone();
             std::thread::spawn(move || {
@@ -230,7 +236,7 @@ fn show(app: &App, display: &Display) {
         (true, 2) => 0.66,
         (true, _) => 1.0,
     });
-    app.set_badge(if display.source == Source::Usb { "USB" } else { "SPOTIFY" }.into());
+    app.set_badge(display.source.name().into());
     app.set_shuffle(display.shuffle);
     app.set_repeat(display.repeat != Repeat::Off);
     app.set_repeat_one(display.repeat == Repeat::One);
@@ -562,7 +568,7 @@ fn meter(
     let waited = Cell::new(Duration::ZERO);
     timer.start(TimerMode::Repeated, FRAME, move || {
         let display = shown.lock().expect("no panics while holding it").clone();
-        let live = display.as_ref().is_some_and(|d| d.source == Source::Usb && d.on);
+        let live = display.as_ref().is_some_and(|d| d.source != Source::Spotify && d.on);
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
         *then = Instant::now();
@@ -655,7 +661,7 @@ const BLUE_ES: (Rows, Rows) = (
         ("TEXT  (D)", "Todo, título, artista, álbum, tiempo, hora"),
         ("DISP  (C)", "Siguiente vídeo (Mayús+C: anterior)"),
         ("DISP mantenido  (L)", "Cambiar la disposición de la pantalla"),
-        ("OPEN  (E)", "Elegir la carpeta de música"),
+        ("OPEN  (J)", "Sacar el disco, o elegir la carpeta (E)"),
         ("Arrastrar", "Mover la ventana; bordes: tamaño"),
         ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
     ],
@@ -684,7 +690,7 @@ const BLUE_EN: (Rows, Rows) = (
         ("TEXT  (D)", "All, title, artist, album, time, clock"),
         ("DISP  (C)", "Next clip (Shift+C: previous)"),
         ("DISP, held  (L)", "Change the display's layout"),
-        ("OPEN  (E)", "Choose the music folder"),
+        ("OPEN  (J)", "Eject the disc, or choose the folder (E)"),
         ("Drag", "Move the window; edges: resize"),
         ("P,  Ctrl+Q", "Power; quit"),
     ],
@@ -720,7 +726,7 @@ fn help(app: &App, model: Model) {
                 ("Flecha  (Esc)", "Volver. Mantener: atenuar la luz"),
                 ("BAND  (B)", "Spotify: listas o funciones en 1-6"),
                 ("BAND mantenido", "Cerrar"),
-                ("Expulsar  (E)", "Elegir la carpeta de música"),
+                ("Expulsar  (J)", "Sacar el disco, o elegir la carpeta (E)"),
                 ("Arrastrar", "Mover la ventana; bordes: tamaño"),
                 ("P", "Encender y apagar"),
                 ("Ctrl+Q", "Cerrar"),
@@ -751,7 +757,7 @@ fn help(app: &App, model: Model) {
                 ("Arrow  (Esc)", "Back. Hold: dim the lights"),
                 ("BAND  (B)", "Spotify: playlists or functions on 1-6"),
                 ("BAND, held", "Quit"),
-                ("Eject  (E)", "Choose the music folder"),
+                ("Eject  (J)", "Eject the disc, or choose the folder (E)"),
                 ("Drag", "Move the window; edges: resize"),
                 ("P", "Power"),
                 ("Ctrl+Q", "Quit"),

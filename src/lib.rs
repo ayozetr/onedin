@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod core;
+pub mod disc;
 pub mod library;
 pub mod oel;
 pub mod publish;

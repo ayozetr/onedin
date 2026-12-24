@@ -1,6 +1,7 @@
 //! Carries out what the radio decides, and tells it what happened.
 use crate::audio::{AudioEvent, Engine};
-use crate::core::{Command, Display, Eq3, Input, PlayerEvent, Radio, Source, Track};
+use crate::core::{self, Command, Display, Eq3, Input, PlayerEvent, Radio, Source, Track};
+use crate::disc::Drive;
 use crate::library::{Library, Queue};
 use crate::publish::{Publisher, Request};
 use crate::spotify::{self, Order, parse_link};
@@ -50,6 +51,7 @@ pub enum Message {
     Audio(u64, AudioEvent),
     Spotify(PlayerEvent),
     Desktop(Request),
+    Drive(Drive),
     FolderPicked(PathBuf),
     Scanned(PathBuf, Library),
     Width(View, f32),
@@ -63,9 +65,24 @@ pub enum Message {
 /// Things only the window or the system can do.
 pub enum Effect {
     PickFolder,
+    /// Open the disc drive, or close it if it is open.
+    Eject,
     Quit,
     /// Read this folder and answer with `Message::Scanned`; watch it from now on.
     Scan(PathBuf),
+}
+
+/// One place that music comes from.
+#[derive(Default)]
+struct Deck {
+    library: Library,
+    queue: Queue,
+    scanned: bool,
+    /// The engine holds the current track, so "play" just resumes it.
+    loaded: bool,
+    position: Duration,
+    /// Where to start when it is not loaded.
+    resume: Option<(PathBuf, Duration)>,
 }
 
 pub struct Runtime<O: Output> {
@@ -80,18 +97,14 @@ pub struct Runtime<O: Output> {
     /// What the file holds.
     stored: Option<State>,
     folder: PathBuf,
-    library: Library,
-    queue: Queue,
-    scanned: bool,
-    /// Local files are the chosen source, and the radio is on.
+    usb: Deck,
+    cd: Deck,
+    /// Which of the two the engine works for.
+    front: Source,
+    /// `front` is the chosen source, and the radio is on.
     active: bool,
     playing: bool,
-    /// The engine holds the current track, so "play" just resumes it.
-    loaded: bool,
     session: u64,
-    position: Duration,
-    /// Where to start the first track after a restart.
-    resume: Option<(PathBuf, Duration)>,
     unsaved: Duration,
 }
 
@@ -117,7 +130,9 @@ impl<O: Output> Runtime<O> {
             radio.handle(Input::Face(false));
         }
         Self {
-            queue: Queue::new(vec![], saved.shuffle, saved.repeat),
+            usb: Deck { queue: Queue::new(vec![], saved.shuffle, saved.repeat), resume, ..Deck::default() },
+            cd: Deck::default(),
+            front: Source::Usb,
             radio,
             output,
             spotify,
@@ -128,14 +143,9 @@ impl<O: Output> Runtime<O> {
             state_path,
             state,
             folder,
-            library: Library::default(),
-            scanned: false,
             active: false,
             playing: false,
-            loaded: false,
             session: 0,
-            position: Duration::ZERO,
-            resume,
             unsaved: Duration::ZERO,
         }
     }
@@ -153,19 +163,21 @@ impl<O: Output> Runtime<O> {
     pub fn handle(&mut self, message: Message) {
         match message {
             Message::Input(input) => self.input(input),
-            Message::Audio(session, event) if session == self.session && self.loaded => self.audio(event),
+            Message::Audio(session, event) if session == self.session && self.deck().loaded => self.audio(event),
             Message::Audio(..) => {}
             Message::Spotify(event) => {
                 self.radio.handle(Input::Player(Source::Spotify, event));
             }
+            Message::Drive(drive) => self.drive(drive),
             Message::Desktop(Request::Input(input)) => self.input(input),
             Message::Desktop(Request::Command(command)) => self.run(vec![command]),
             Message::FolderPicked(folder) => {
                 self.folder = folder;
-                self.scanned = false;
-                self.stop();
-                self.queue = self.queue_of(vec![]);
-                self.tell(PlayerEvent::Loading);
+                if self.front == Source::Usb {
+                    self.stop();
+                }
+                self.usb = Deck { queue: self.queue_of(Source::Usb, vec![]), ..Deck::default() };
+                self.tell_from(Source::Usb, PlayerEvent::Loading);
                 (self.effect)(Effect::Scan(self.folder.clone()));
                 self.save();
             }
@@ -214,9 +226,9 @@ impl<O: Output> Runtime<O> {
     fn run(&mut self, commands: Vec<Command>) {
         for command in commands {
             match command {
-                Command::Activate(Source::Usb) => self.activate(),
                 Command::Activate(Source::Spotify) => self.spotify(Order::Activate),
-                Command::Deactivate(Source::Usb) => {
+                Command::Activate(source) => self.activate(source),
+                Command::Deactivate(Source::Usb | Source::Cd) => {
                     self.active = false;
                     self.set_playing(false);
                     if let Some(p) = &mut self.publisher {
@@ -229,10 +241,17 @@ impl<O: Output> Runtime<O> {
                     self.save();
                 }
                 Command::Browse(id) => {
-                    let entries = self.library.browse(id.as_ref());
+                    let entries = self.deck().library.browse(id.as_ref());
                     self.radio.handle(Input::Entries(entries));
                 }
                 Command::PickFolder => (self.effect)(Effect::PickFolder),
+                Command::Eject => {
+                    // The drive keeps a disc that is in use.
+                    if self.front == Source::Cd {
+                        self.set_aside();
+                    }
+                    (self.effect)(Effect::Eject);
+                }
                 Command::Quit => {
                     self.save();
                     self.output.stop();
@@ -262,33 +281,33 @@ impl<O: Output> Runtime<O> {
             Command::PlayPause if self.playing => self.set_playing(false),
             Command::PlayPause => self.resume(),
             Command::Next => self.step(1),
-            Command::Prev if self.position >= RESTART_AFTER => self.play_from(Duration::ZERO),
+            Command::Prev if self.deck().position >= RESTART_AFTER => self.play_from(Duration::ZERO),
             Command::Prev => self.step(-1),
             Command::Restart => self.play_from(Duration::ZERO),
             Command::Seek(secs) => {
                 let by = Duration::from_secs(secs.unsigned_abs().into());
-                let to = if secs < 0 { self.position.saturating_sub(by) } else { self.position + by };
-                let length = self.queue.current().map(|t| t.length).filter(|l| !l.is_zero());
+                let to = if secs < 0 { self.deck().position.saturating_sub(by) } else { self.deck().position + by };
+                let length = self.deck().queue.current().map(|t| t.length).filter(|l| !l.is_zero());
                 let end = length.map_or(Duration::MAX, |l| l.saturating_sub(Duration::from_secs(1)));
                 self.load(to.min(end));
             }
             Command::FolderStep(direction) => {
-                if self.queue.folder_step(direction).is_some() {
+                if self.deck_mut().queue.folder_step(direction).is_some() {
                     self.play_from(Duration::ZERO);
                 }
             }
             Command::SetShuffle(on) => {
-                self.queue.set_shuffle(on);
+                self.deck_mut().queue.set_shuffle(on);
                 self.queue_next();
             }
             Command::SetRepeat(repeat) => {
-                self.queue.set_repeat(repeat);
+                self.deck_mut().queue.set_repeat(repeat);
                 self.queue_next();
             }
             Command::SetVolume(volume) => self.output.set_volume(volume),
             Command::SetEq(eq) => self.output.set_eq(eq),
             Command::Open(crate::core::EntryId::Track(path)) => {
-                if self.queue.select(&path).is_some() {
+                if self.deck_mut().queue.select(&path).is_some() {
                     self.play_from(Duration::ZERO);
                 }
             }
@@ -296,21 +315,74 @@ impl<O: Output> Runtime<O> {
         }
     }
 
-    fn activate(&mut self) {
+    fn deck(&self) -> &Deck {
+        if self.front == Source::Cd { &self.cd } else { &self.usb }
+    }
+
+    fn deck_mut(&mut self) -> &mut Deck {
+        if self.front == Source::Cd { &mut self.cd } else { &mut self.usb }
+    }
+
+    /// Lets go of the current track, remembering where it was.
+    fn set_aside(&mut self) {
+        if self.deck().loaded {
+            self.stop();
+            let deck = self.deck_mut();
+            deck.resume = deck.queue.current().and_then(|t| t.path.clone()).map(|path| (path, deck.position));
+        }
+    }
+
+    fn drive(&mut self, drive: Drive) {
+        let drive = match drive {
+            Drive::Missing => core::Drive::Missing,
+            Drive::Open => core::Drive::Open,
+            Drive::Empty => core::Drive::Empty,
+            Drive::Loading => core::Drive::Loading,
+            Drive::Stuck => core::Drive::Stuck,
+            Drive::Disc { library, audio, inserted } => {
+                self.change_disc(library, true);
+                core::Drive::Disc { playable: self.cd.queue.is_playable(), audio, inserted }
+            }
+        };
+        if !matches!(drive, core::Drive::Disc { .. } | core::Drive::Stuck) {
+            self.change_disc(Library::default(), false);
+        }
+        self.input(Input::Drive(drive));
+    }
+
+    fn change_disc(&mut self, library: Library, scanned: bool) {
+        if self.front == Source::Cd && self.cd.loaded {
+            self.stop();
+        }
+        let queue = self.queue_of(Source::Cd, library.tracks().to_vec());
+        self.cd = Deck { library, queue, scanned, ..Deck::default() };
+    }
+
+    fn activate(&mut self, source: Source) {
+        if self.front != source {
+            self.set_aside();
+            self.front = source;
+        }
         self.active = true;
         if let Some(p) = &mut self.publisher {
             p.set_visible(true);
         }
-        if self.scanned { self.resume() } else { self.tell(PlayerEvent::Loading) }
+        match source {
+            _ if self.deck().scanned => self.resume(),
+            // The radio itself knows what the drive is doing.
+            Source::Cd => {}
+            _ => self.tell(PlayerEvent::Loading),
+        }
     }
 
     fn resume(&mut self) {
-        if !self.queue.is_playable() {
-            self.tell(PlayerEvent::NoFiles);
-        } else if self.loaded {
+        if !self.deck().queue.is_playable() {
+            self.no_files();
+        } else if self.deck().loaded {
             self.set_playing(true);
         } else {
-            let wanted = self.resume.take().filter(|(path, _)| self.queue.select(path).is_some());
+            let deck = self.deck_mut();
+            let wanted = deck.resume.take().filter(|(path, _)| deck.queue.select(path).is_some());
             self.play_from(wanted.map_or(Duration::ZERO, |(_, at)| at));
         }
     }
@@ -324,13 +396,15 @@ impl<O: Output> Runtime<O> {
 
     /// Gets the current track ready; it is heard if the player is not paused.
     fn load(&mut self, from: Duration) -> bool {
-        let Some(track) = self.queue.current().filter(|_| self.queue.is_playable()).cloned() else {
-            self.tell(PlayerEvent::NoFiles);
+        let queue = &self.deck().queue;
+        let Some(track) = queue.current().filter(|_| queue.is_playable()).cloned() else {
+            self.no_files();
             return false;
         };
         let Some(path) = &track.path else { return false };
         self.session = self.output.play(path, from);
-        (self.loaded, self.position) = (true, from);
+        let deck = self.deck_mut();
+        (deck.loaded, deck.position) = (true, from);
         self.announce(&track);
         self.tell(PlayerEvent::Position(from));
         self.queue_next();
@@ -338,32 +412,32 @@ impl<O: Output> Runtime<O> {
     }
 
     fn step(&mut self, direction: i32) {
-        self.queue.step(direction);
+        self.deck_mut().queue.step(direction);
         self.play_from(Duration::ZERO);
     }
 
     fn queue_next(&self) {
-        if self.loaded {
-            self.output.queue_next(self.queue.peek_next().and_then(|t| t.path.clone()));
+        if self.deck().loaded {
+            self.output.queue_next(self.deck().queue.peek_next().and_then(|t| t.path.clone()));
         }
     }
 
     fn audio(&mut self, event: AudioEvent) {
-        let now = self.queue.current().and_then(|t| t.path.clone());
+        let now = self.deck().queue.current().and_then(|t| t.path.clone());
         match event {
             AudioEvent::Started(path) if now.as_ref() == Some(&path) => {
                 // The same track again: "repeat one", or our own order confirmed.
                 self.queue_next();
             }
             AudioEvent::Started(path) => {
-                if let Some(track) = self.queue.follow(&path).cloned() {
-                    self.position = Duration::ZERO;
+                if let Some(track) = self.deck_mut().queue.follow(&path).cloned() {
+                    self.deck_mut().position = Duration::ZERO;
                     self.announce(&track);
                     self.queue_next();
                 }
             }
             AudioEvent::Position(position) => {
-                self.position = position;
+                self.deck_mut().position = position;
                 self.tell(PlayerEvent::Position(position));
                 if let Some(p) = &self.publisher {
                     p.set_position(position);
@@ -371,18 +445,19 @@ impl<O: Output> Runtime<O> {
             }
             AudioEvent::Ended => {
                 // Only without repeat: wait at the beginning.
-                self.queue.rewind();
-                (self.loaded, self.position) = (false, Duration::ZERO);
+                let deck = self.deck_mut();
+                deck.queue.rewind();
+                (deck.loaded, deck.position) = (false, Duration::ZERO);
                 self.set_playing(false);
-                if let Some(track) = self.queue.current().cloned() {
+                if let Some(track) = self.deck().queue.current().cloned() {
                     self.announce(&track);
                 }
             }
             AudioEvent::Unreadable(path) => {
-                self.queue.mark_unreadable(&path);
-                if !self.queue.is_playable() {
+                self.deck_mut().queue.mark_unreadable(&path);
+                if !self.deck().queue.is_playable() {
                     self.stop();
-                    self.tell(PlayerEvent::NoFiles);
+                    self.no_files();
                 } else if now.as_ref() == Some(&path) {
                     self.step(1);
                 } else {
@@ -397,38 +472,42 @@ impl<O: Output> Runtime<O> {
         if library.skipped() > 0 {
             eprintln!("{}: {} files in formats OneDIN does not play", self.folder.display(), library.skipped());
         }
-        let first = !std::mem::replace(&mut self.scanned, true);
-        if !first && library.tracks() == self.library.tracks() {
-            let playable = self.queue.is_playable();
-            self.queue.forgive();
-            if self.active && !playable && self.queue.is_playable() {
+        let first = !std::mem::replace(&mut self.usb.scanned, true);
+        let here = self.front == Source::Usb;
+        let active = self.active && here;
+        if !first && library.tracks() == self.usb.library.tracks() {
+            let playable = self.usb.queue.is_playable();
+            self.usb.queue.forgive();
+            if active && !playable && self.usb.queue.is_playable() {
                 self.resume();
             }
             return;
         }
-        let now = self.queue.current().and_then(|t| t.path.clone());
-        self.queue = self.queue_of(library.tracks().to_vec());
-        self.library = library;
+        let now = self.usb.queue.current().and_then(|t| t.path.clone());
+        self.usb.queue = self.queue_of(Source::Usb, library.tracks().to_vec());
+        self.usb.library = library;
         // A song that was removed from the folder still plays to its end.
-        let kept = now.is_some_and(|path| self.queue.select(&path).is_some());
-        if !self.queue.is_playable() {
-            self.stop();
-            self.tell(PlayerEvent::NoFiles);
-        } else if self.loaded {
+        let kept = now.is_some_and(|path| self.usb.queue.select(&path).is_some());
+        if !self.usb.queue.is_playable() {
+            if here {
+                self.stop();
+            }
+            self.tell_from(Source::Usb, PlayerEvent::NoFiles);
+        } else if self.usb.loaded {
             self.queue_next();
-        } else if self.active && (first || !kept) {
+        } else if active && (first || !kept) {
             self.resume();
         }
     }
 
-    fn queue_of(&self, tracks: Vec<Track>) -> Queue {
-        let saved = self.radio.saved();
-        Queue::new(tracks, saved.shuffle, saved.repeat)
+    fn queue_of(&self, source: Source, tracks: Vec<Track>) -> Queue {
+        let (shuffle, repeat) = self.radio.modes(source);
+        Queue::new(tracks, shuffle, repeat)
     }
 
     fn stop(&mut self) {
         self.output.stop();
-        self.loaded = false;
+        self.deck_mut().loaded = false;
         self.set_playing(false);
     }
 
@@ -448,8 +527,19 @@ impl<O: Output> Runtime<O> {
         }
     }
 
+    fn no_files(&mut self) {
+        // An empty drive is not an empty disc.
+        if self.front == Source::Usb || self.cd.scanned {
+            self.tell(PlayerEvent::NoFiles);
+        }
+    }
+
     fn tell(&mut self, event: PlayerEvent) {
-        self.radio.handle(Input::Player(Source::Usb, event));
+        self.tell_from(self.front, event);
+    }
+
+    fn tell_from(&mut self, source: Source, event: PlayerEvent) {
+        self.radio.handle(Input::Player(source, event));
     }
 
     fn tell_spotify(&mut self, event: PlayerEvent) {
@@ -532,6 +622,7 @@ mod tests {
         let effect = move |e| {
             log.lock().unwrap().push(match e {
                 Effect::PickFolder => "pick".to_owned(),
+                Effect::Eject => "eject".to_owned(),
                 Effect::Quit => "quit".to_owned(),
                 Effect::Scan(p) => format!("scan {}", p.file_name().unwrap().display()),
             });
@@ -823,5 +914,86 @@ mod tests {
         assert_eq!(r.log(), [""; 0]);
         assert!(r.run.display().playing);
         assert_eq!(r.press(Button::Prev)[0], "play a.mp3 0", "still at the start of b");
+    }
+
+    fn disc(n: u8, inserted: bool) -> Message {
+        let toc: Vec<_> =
+            (1..=n + 1).map(|i| crate::disc::Entry { number: i, start: i32::from(i) * 9000, data: false }).collect();
+        let tracks = crate::disc::tracks(Path::new("/dev/sr0"), &toc);
+        Message::Drive(Drive::Disc { library: Library::from_tracks(tracks), audio: true, inserted })
+    }
+
+    #[test]
+    fn a_disc_plays_when_it_goes_in_and_usb_goes_on_when_it_comes_out() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.press(Button::Next);
+        r.audio(AudioEvent::Position(Duration::from_secs(33)));
+        r.out.take();
+        r.run.handle(disc(3, true));
+        let log = r.log();
+        let at = log.iter().position(|l| l == "stop").expect("the USB song is put aside");
+        assert!(log[at..].contains(&"play cdda:dev/sr0/1 0".into()), "{log:?}");
+        assert_eq!((r.text().as_str(), r.run.display().source), ("TRACK 1", Source::Cd));
+        assert!(r.run.display().playing);
+        assert_eq!(r.press(Button::Next)[0], "play cdda:dev/sr0/2 0");
+        assert_eq!(r.text(), "TRACK 2");
+        // The keys act on the disc, and scans of the music folder change nothing.
+        let m = r.dir.path().join("m");
+        r.out.take();
+        r.run.handle(Message::Scanned(m.clone(), files(&m, &["d.mp3"])));
+        assert_eq!(r.log(), [""; 0]);
+        assert_eq!(r.press(Button::Eject), ["stop", "playing false"]);
+        assert_eq!(r.effects.lock().unwrap().last().unwrap(), "eject");
+        r.run.handle(Message::Drive(Drive::Open));
+        assert!(r.log().contains(&"play b.mp3 33".into()));
+        assert_eq!(r.text(), "B");
+    }
+
+    #[test]
+    fn the_disc_source_without_a_disc() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.run.handle(Message::Drive(Drive::Empty));
+        r.press(Button::Src);
+        assert_eq!(r.text(), "NO DISC");
+        for b in [Button::Num(4), Button::Next, Button::Num(3), Button::Num(1)] {
+            assert!(!r.press(b).iter().any(|l| l.starts_with("play ")));
+            assert_eq!(r.text(), "NO DISC");
+        }
+        // Then one goes in.
+        r.run.handle(Message::Drive(Drive::Loading));
+        assert_eq!(r.text(), "LOADING");
+        r.out.take();
+        r.run.handle(disc(2, true));
+        assert!(r.log().contains(&"play cdda:dev/sr0/1 0".into()));
+    }
+
+    #[test]
+    fn a_disc_that_would_not_come_out_plays_on() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.run.handle(disc(2, true));
+        r.audio(AudioEvent::Position(Duration::from_secs(9)));
+        r.press(Button::Eject);
+        r.run.handle(Message::Drive(Drive::Stuck));
+        assert_eq!(r.run.display().text, "EJECT ERROR");
+        assert_eq!(r.press(Button::Num(4))[0], "play cdda:dev/sr0/1 9");
+    }
+
+    #[test]
+    fn a_disc_that_was_already_in_starts_only_if_it_was_playing() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.out.take();
+        r.run.handle(disc(2, false));
+        assert_eq!(r.log(), [""; 0]);
+        let mut r = rig(&ABC, Saved { source: Source::Cd, ..Saved::default() }, "");
+        assert!(!r.log().iter().any(|l| l.starts_with("play ")));
+        r.run.handle(disc(2, false));
+        assert!(r.log().contains(&"play cdda:dev/sr0/1 0".into()));
+    }
+
+    #[test]
+    fn without_a_drive_a_stored_disc_source_falls_back() {
+        let mut r = rig(&ABC, Saved { source: Source::Cd, ..Saved::default() }, "");
+        r.run.handle(Message::Drive(Drive::Missing));
+        assert!(r.log().contains(&"play a.mp3 0".into()));
     }
 }

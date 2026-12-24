@@ -96,6 +96,17 @@ pub fn blue_button(button: Button) -> Option<Button> {
     })
 }
 
+/// What the silver faceplate's keys do; `presets` when 1-6 open playlists.
+pub fn silver_button(button: Button, presets: bool) -> Button {
+    match button {
+        Button::Num(3) if !presets => Button::Pause,
+        // Its 4 is for shuffling, and its 6 for repeating.
+        Button::Num(4) if !presets => Button::Num(5),
+        Button::Num(5) if !presets => Button::Num(3),
+        other => other,
+    }
+}
+
 /// The button a typed character stands for.
 pub fn key_button(text: &str) -> Option<Button> {
     let key = |k: slint::platform::Key| char::from(k);

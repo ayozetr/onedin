@@ -157,8 +157,8 @@ pub enum Input {
     Entries(Vec<Entry>),
     /// On or off, from the keyboard.
     Power,
-    /// The faceplate was put on or taken off.
-    Face(bool),
+    /// A faceplate of this make was put on, or it was taken off.
+    Face(Option<&'static str>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +209,10 @@ pub struct Display {
     pub presets: bool,
     /// 3 is brightest, 1 dimmest.
     pub brightness: u8,
+    /// Up to `MAX_VOLUME`.
+    pub volume: u8,
+    /// The super bass curve is on.
+    pub loud: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,0 +1,36 @@
+/// A key of a faceplate cut from a photograph: pressed, it shows its part of the picture of all of them pressed.
+export component Pressed inherits Rectangle {
+    in property <length> u;
+    in property <bool> down;
+    in property <float> light;
+    in property <image> picture;
+    /// Height of the faceplate, which is 1848 wide.
+    in property <float> tall;
+    in property <string> id;
+    in property <float> px;
+    in property <float> py;
+    in property <float> pw;
+    in property <float> ph;
+    callback pressed();
+    callback released();
+
+    x: root.px * root.u; y: root.py * root.u; width: root.pw * root.u; height: root.ph * root.u;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.id;
+    Image {
+        x: -root.px * root.u; y: -root.py * root.u; width: 1848 * root.u; height: root.tall * root.u;
+        source: root.picture;
+        opacity: !root.down ? 0 : root.light > 0 ? 0.9 : 0.25;
+        animate opacity { duration: 90ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { root.pressed(); }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.released(); }
+            }
+        }
+    }
+}

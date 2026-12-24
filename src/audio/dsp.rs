@@ -1,8 +1,10 @@
-use super::CHANNELS;
+use super::{BANDS, CHANNELS};
 use crate::core::{Eq3, MAX_VOLUME};
 use std::f64::consts::{FRAC_1_SQRT_2, TAU};
 
 const RAMP_SECS: f32 = 0.010;
+/// The middle of each band of the spectrum, in Hz.
+const CENTRES: [f64; BANDS] = [60.0, 150.0, 400.0, 1000.0, 2400.0, 5000.0, 9000.0, 14_000.0];
 
 /// One dB per step, and silence at zero.
 pub fn volume_gain(volume: u8) -> f32 {
@@ -100,6 +102,29 @@ impl Chain {
     }
 }
 
+/// Splits the sound into the bands of a spectrum display. It only listens.
+pub struct Spectrum([Biquad; BANDS]);
+
+impl Spectrum {
+    pub fn new(rate: u32) -> Self {
+        let rate = f64::from(rate);
+        // Slow outputs have no treble to show.
+        Self(CENTRES.map(|f| Biquad { c: band_pass(TAU * f.min(rate * 0.45) / rate), z: [[0.0; 2]; 2] }))
+    }
+
+    /// The peak of each band over these frames.
+    pub fn peaks(&mut self, frames: &[f32]) -> [f32; BANDS] {
+        let mut peaks = [0f64; BANDS];
+        for frame in frames.as_chunks::<CHANNELS>().0 {
+            let middle = f64::from(frame[0] + frame[1]) / 2.0;
+            for (band, peak) in self.0.iter_mut().zip(&mut peaks) {
+                *peak = peak.max(band.run(0, middle).abs());
+            }
+        }
+        peaks.map(|p| p as f32)
+    }
+}
+
 /// Transposed direct form II: b0 b1 b2 a1 a2, with a0 divided out.
 struct Biquad {
     c: [f64; 5],
@@ -157,4 +182,11 @@ fn peak(a: f64, w: f64) -> [f64; 5] {
     let a0 = 1.0 + alpha / a;
     let b1 = -2.0 * w.cos() / a0;
     [(1.0 + alpha * a) / a0, b1, (1.0 - alpha * a) / a0, b1, (1.0 - alpha / a) / a0]
+}
+
+fn band_pass(w: f64) -> [f64; 5] {
+    const Q: f64 = 1.1;
+    let alpha = w.sin() / (2.0 * Q);
+    let a0 = 1.0 + alpha;
+    [alpha / a0, 0.0, -alpha / a0, -2.0 * w.cos() / a0, (1.0 - alpha) / a0]
 }

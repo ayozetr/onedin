@@ -1,4 +1,5 @@
 import { BlueFace } from "blue.slint";
+import { SilverFace } from "silver.slint";
 import { RedKeys } from "red_keys.slint";
 import { Dashboard, Loose, Picker } from "dashboard.slint";
 
@@ -17,12 +18,12 @@ export component App inherits Window {
 
     /// The radio in the dashboard, or the radio alone.
     in property <bool> dashboard;
-    /// The faceplate: 0 the red one, 1 the blue one.
+    /// The faceplate: 0 the red one, 1 the blue one, 2 the silver one.
     in property <int> model;
     /// Which one is being carried.
     in property <int> loose-model;
     in property <image> screen;
-    property <float> face-shape: root.model == 1 ? 594 / 1848 : 431 / 1400;
+    property <float> face-shape: root.model == 1 ? 594 / 1848 : root.model == 2 ? 560 / 1848 : 431 / 1400;
     /// A faceplate sits in the slot.
     in property <bool> fitted: true;
     /// A faceplate is being carried to or from the slot.
@@ -46,6 +47,13 @@ export component App inherits Window {
     in property <string> lit-meter;
     in property <string> unlit-meter;
     in property <string> badge;
+    in property <string> silver-text;
+    in property <string> silver-bars;
+    in property <string> silver-green;
+    in property <string> silver-white;
+    in property <bool> loud;
+    in property <bool> mute;
+    in property <bool> disc;
     in property <bool> shuffle;
     in property <bool> repeat;
     in property <bool> repeat-one;
@@ -184,6 +192,18 @@ export component App inherits Window {
             dial-down(x, y) => { root.dial-down(x, y); }
             dial-moved(x, y) => { root.dial-moved(x, y); }
             dial-up => { root.dial-up(); }
+            wheel(d) => { root.wheel(d); }
+        }
+
+        if root.fitted && root.model == 2: SilverFace {
+            x: root.dashboard ? 212 * root.v : 0;
+            y: root.dashboard ? 1072 * root.v : 0;
+            u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 560);
+            light: root.light; down: root.down;
+            text: root.silver-text; bars: root.silver-bars; green: root.silver-green; white: root.silver-white;
+            loud: root.loud; mute: root.mute; disc: root.disc; repeat: root.repeat; shuffle: root.shuffle;
+            key-down(k) => { root.key-down(k); }
+            key-up(k) => { root.key-up(k); }
             wheel(d) => { root.wheel(d); }
         }
 

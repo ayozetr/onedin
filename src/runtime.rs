@@ -58,6 +58,8 @@ pub enum Message {
     View(View),
     /// What the blue faceplate's display shows from now on.
     Screen(Layout, String),
+    /// The way the silver faceplate shows the spectrum.
+    Pattern(u8),
     /// The faceplate that is now in the slot.
     Fitted(Model),
 }
@@ -127,7 +129,7 @@ impl<O: Output> Runtime<O> {
         let mut radio = Radio::new(saved.clone());
         if state.model == Model::None {
             // Nothing is active yet, so there is nothing to stop.
-            radio.handle(Input::Face(false));
+            radio.handle(Input::Face(None));
         }
         Self {
             usb: Deck { queue: Queue::new(vec![], saved.shuffle, saved.repeat), resume, ..Deck::default() },
@@ -190,9 +192,10 @@ impl<O: Output> Runtime<O> {
                 self.save();
             }
             Message::Screen(layout, clip) => (self.state.layout, self.state.clip) = (layout, Some(clip)),
+            Message::Pattern(pattern) => self.state.pattern = pattern,
             Message::Fitted(model) => {
                 self.state.model = model;
-                self.input(Input::Face(model != Model::None));
+                self.input(Input::Face(model.make()));
                 self.save();
             }
         }

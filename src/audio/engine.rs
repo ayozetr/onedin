@@ -1,4 +1,4 @@
-use super::{AudioError, AudioEvent, CHANNELS, Feeder, Mixer, Shared};
+use super::{AudioError, AudioEvent, BANDS, CHANNELS, Feeder, Mixer, Shared};
 use crate::core::Eq3;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat, StreamConfig};
@@ -83,6 +83,11 @@ impl Engine {
     /// Reads and resets the peak levels.
     pub fn take_levels(&self) -> [f32; CHANNELS] {
         self.shared.take_levels()
+    }
+
+    /// Reads and resets the peaks of the spectrum's bands.
+    pub fn take_bands(&self) -> [f32; BANDS] {
+        self.shared.take_bands()
     }
 
     fn order(&self, order: Order) {

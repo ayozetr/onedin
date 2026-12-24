@@ -168,7 +168,7 @@ impl Radio {
                 self.clock = (hour, minute);
                 return vec![];
             }
-            Input::Face(on) => return self.face(on),
+            Input::Face(make) => return self.face(make),
             Input::Drive(drive) => return self.drive(drive),
             _ if !self.fitted => return vec![],
             Input::Power if self.on => return self.hold(Button::Src),
@@ -227,6 +227,8 @@ impl Radio {
             repeat: state.repeat,
             presets: self.presets && self.source == Source::Spotify,
             brightness: self.brightness,
+            volume: if self.source == Source::Spotify { self.spotify.volume } else { self.usb.volume },
+            loud: self.source != Source::Spotify && self.eq == PRESETS[PRESETS.len() - 1].1,
         }
     }
 
@@ -495,16 +497,17 @@ impl Radio {
     }
 
     /// Taking the face off turns the radio off; putting it on always turns it on.
-    fn face(&mut self, on: bool) -> Vec<Command> {
+    fn face(&mut self, make: Option<&str>) -> Vec<Command> {
+        let on = make.is_some();
         if std::mem::replace(&mut self.fitted, on) == on {
             return vec![];
         }
-        if !on {
+        let Some(make) = make else {
             return if self.on { self.hold(Button::Src) } else { vec![] };
-        }
+        };
         self.on = true;
         let commands = self.activate(self.source);
-        self.show("PIONEER");
+        self.show(make);
         commands
     }
 

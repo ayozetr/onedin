@@ -1,4 +1,4 @@
-use super::{CHANNELS, Dsp, Shared, volume_gain};
+use super::{CHANNELS, Dsp, Shared, Spectrum, volume_gain};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 
@@ -7,6 +7,7 @@ pub struct Mixer {
     shared: Arc<Shared>,
     ring: rtrb::Consumer<f32>,
     dsp: Dsp,
+    spectrum: Spectrum,
     /// One channel, ready to play.
     click: Vec<f32>,
     /// The next sample of it; at the end when silent.
@@ -40,7 +41,7 @@ impl Mixer {
         let dsp = Dsp::new(rate, shared.eq(), 0.0);
         let click = click(rate);
         let clicks = shared.clicks.load(Relaxed);
-        Self { shared, ring, dsp, click_at: click.len(), click, clicks }
+        Self { shared, ring, dsp, spectrum: Spectrum::new(rate), click_at: click.len(), click, clicks }
     }
 
     /// Fills `out` with interleaved stereo.
@@ -62,6 +63,9 @@ impl Mixer {
         for (c, level) in self.shared.levels.iter().enumerate() {
             let peak = out[..count].iter().skip(c).step_by(CHANNELS).fold(0f32, |m, s| m.max(s.abs()));
             level.fetch_max(peak.to_bits(), Relaxed);
+        }
+        for (peak, band) in self.spectrum.peaks(&out[..count]).into_iter().zip(&self.shared.bands) {
+            band.fetch_max(peak.to_bits(), Relaxed);
         }
         self.dsp.process(&mut out[..count], self.shared.eq(), wanted);
         self.shared.played.fetch_add((count / CHANNELS) as u64, Relaxed);

@@ -294,6 +294,18 @@ fn seek_lands_on_the_right_sample() {
 }
 
 #[test]
+fn spectrum_tells_bass_from_treble() {
+    for (freq, wanted) in [(60.0, 0), (1000.0, 3), (14_000.0, 7)] {
+        let sound = sine(freq, 48_000, 0.5, 0.5);
+        let peaks = onedin::audio::Spectrum::new(48_000).peaks(&sound);
+        let loudest = (0..8).max_by(|a, b| peaks[*a].total_cmp(&peaks[*b])).unwrap();
+        assert_eq!(loudest, wanted, "{freq} Hz: {peaks:?}");
+        assert!((0.35..0.65).contains(&peaks[loudest]), "{peaks:?}");
+        assert!(peaks[(wanted + 4) % 8] < 0.15, "{peaks:?}");
+    }
+}
+
+#[test]
 fn position_pause_and_replace() {
     let dir = tempfile::tempdir().unwrap();
     let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));

@@ -1,8 +1,10 @@
-use onedin::core::{Button, Input};
+use onedin::core::{Button, Display, Input, Radio, Saved};
 use onedin::state::Model;
 use onedin::ui::{
-    Dial, Meter, Pose, Press, Step, blue_button, fit, key_button, meter_commands, name_button, steps, text_commands,
+    Dial, Meter, Picture, Pose, Press, Silver, Step, blue_button, fit, key_button, meter_commands, name_button,
+    silver_button, steps, text_commands,
 };
+use std::time::Duration;
 
 #[test]
 fn presses_and_holds() {
@@ -105,7 +107,7 @@ fn swapping_faces_ends_with_the_wanted_one() {
     let off = kinds(Model::Deh09bt, Model::None);
     assert_eq!((off[0], off[1]), (Step::Release, Step::Take(Model::Deh09bt, Pose::Seated)));
     assert_eq!(off.last(), Some(&Step::Clear));
-    let total: std::time::Duration = steps(Model::None, Model::Deh09bt).iter().map(|(d, _)| *d).sum();
+    let total: Duration = steps(Model::None, Model::Deh09bt).iter().map(|(d, _)| *d).sum();
     assert!((1.0..2.5).contains(&total.as_secs_f32()), "{total:?}");
 }
 
@@ -139,4 +141,51 @@ fn one_faceplate_leaves_before_the_other_comes() {
     let at = |step| list.iter().position(|s| *s == step).unwrap();
     assert!(at(Step::Clear) < at(Step::Take(Model::DehP7600mp, Pose::Away)));
     assert_eq!(list[list.len() - 2..], [Step::Click(Model::DehP7600mp), Step::Clear]);
+}
+
+#[test]
+fn silver_keys_do_what_is_printed_on_them() {
+    let keys = |presets| [1, 2, 3, 4, 5, 6].map(|n| silver_button(Button::Num(n), presets));
+    let n = Button::Num;
+    assert_eq!(keys(false), [n(1), n(2), Button::Pause, n(5), n(3), n(6)], "4 shuffles");
+    assert_eq!(keys(true), [1, 2, 3, 4, 5, 6].map(n), "playlists");
+    assert_eq!(silver_button(Button::Src, false), Button::Src);
+}
+
+fn shown(line: &str) -> Display {
+    Display { line: line.into(), volume: 31, ..Radio::new(Saved::default()).display() }
+}
+
+fn draw(silver: &mut Silver, display: &Display, level: f32) -> Option<Picture> {
+    silver.picture(display, [level; 2], [level; 8], Duration::from_millis(33))
+}
+
+#[test]
+fn silver_display() {
+    let count = |s: &str| s.matches('Z').count();
+    let mut s = Silver::new(0);
+    let full = draw(&mut s, &shown("CD 01"), 1.0).unwrap();
+    assert_eq!(count(&full.bars), 8 * 10 * 3, "every bar is full");
+    assert!(count(&full.text) > 10);
+    assert_eq!(draw(&mut s, &shown("CD 01"), 1.0), None, "nothing changed");
+    let later = s.picture(&shown("CD 01"), [0.0; 2], [0.0; 8], Duration::from_secs(5)).unwrap();
+    assert_eq!((count(&later.bars), later.text), (0, full.text));
+    assert!(!later.white.is_empty(), "the gauge shows the volume");
+    let off = draw(&mut s, &Display { on: false, ..shown("CD 01") }, 1.0).unwrap();
+    assert_eq!(off, Picture::default());
+}
+
+#[test]
+fn silver_patterns() {
+    let bars = |pattern| {
+        let mut s = Silver::new(pattern);
+        draw(&mut s, &shown("X"), 1.0).unwrap().bars.matches('Z').count() / 24
+    };
+    assert_eq!([0, 1, 2, 3, 4, 5].map(bars), [10, 10, 1, 10, 10, 0]);
+    let mut s = Silver::new(0);
+    s.step(-1);
+    assert_eq!(s.pattern(), Silver::PATTERNS - 1);
+    s.step(1);
+    assert_eq!(s.pattern(), 0);
+    assert_eq!(Silver::new(200).pattern(), 200 % Silver::PATTERNS, "a damaged setting still works");
 }

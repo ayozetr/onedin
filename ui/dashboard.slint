@@ -54,9 +54,10 @@ export component Loose inherits Rectangle {
     animate zoom, drop { duration: root.travel; easing: ease-in-out; }
     animate seen { duration: root.travel * 0.7; easing: ease-out; }
 
+    property <bool> red: root.model == 0;
     property <bool> blue: root.model == 1;
-    x: (root.blue ? 212 : 220) * root.v; y: ((root.blue ? 1063 : 1072) + root.drop) * root.v;
-    width: (root.blue ? 976 : 960) * root.v; height: (root.blue ? 313.7 : 295.5) * root.v;
+    x: (root.red ? 220 : 212) * root.v; y: ((root.blue ? 1063 : 1072) + root.drop) * root.v;
+    width: (root.red ? 960 : 976) * root.v; height: (root.blue ? 313.7 : root.red ? 295.5 : 295.8) * root.v;
     visible: root.shown;
     opacity: root.seen;
     transform-scale: root.zoom;
@@ -66,7 +67,7 @@ export component Loose inherits Rectangle {
         source: @image-url("dash/shadow.png");
         opacity: min(1, (root.zoom - 1) * 5.5);
     }
-    Image { width: 100%; height: 100%; source: root.blue ? @image-url("blue/off-small.png") : @image-url("red/off.png"); }
+    Image { width: 100%; height: 100%; source: root.blue ? @image-url("blue/off-small.png") : root.red ? @image-url("red/off.png") : @image-url("silver/off-small.png"); }
     TouchArea { }
 }
 
@@ -82,9 +83,9 @@ component Choice inherits Rectangle {
     border-radius: 11 * root.v;
     background: root.current ? #2b2e32 : transparent;
     if root.current: Rectangle { x: 0; width: 5 * root.v; border-radius: 2 * root.v; background: #ff4a3e; }
-    Image { x: 14 * root.v; width: 390 * root.v; source: root.picture; }
+    Image { x: 14 * root.v; width: 330 * root.v; source: root.picture; }
     Text {
-        x: root.picture.width > 0 ? 430 * root.v : 0;
+        x: root.picture.width > 0 ? 372 * root.v : 0;
         width: root.width - self.x;
         horizontal-alignment: root.picture.width > 0 ? left : center;
         text: root.name; color: root.picture.width > 0 ? #f0f2f4 : #b4b8bd;
@@ -107,7 +108,7 @@ export component Picker inherits Rectangle {
 
     TouchArea { clicked => { root.dismiss(); } }
     panel := Rectangle {
-        x: 330 * root.v; y: 1384 * root.v; width: 740 * root.v; height: (20 + 142 + 4 + 142 + 4 + 72) * root.v;
+        x: 330 * root.v; y: 1384 * root.v; width: 740 * root.v; height: (20 + 3 * 112 + 54) * root.v;
         opacity: 0;
         init => { self.opacity = 1; }
         animate opacity { duration: 140ms; }
@@ -122,22 +123,28 @@ export component Picker inherits Rectangle {
         }
         Rectangle { x: 6 * root.v; y: 2 * root.v; width: parent.width - 12 * root.v; height: 8 * root.v; background: #141517; }
         Choice {
-            x: 10 * root.v; y: 10 * root.v; width: 720 * root.v; height: 142 * root.v;
+            x: 10 * root.v; y: 10 * root.v; width: 720 * root.v; height: 108 * root.v;
             v: root.v; name: "DEH-09BT"; picture: @image-url("red/thumb.png"); current: root.picked == 0;
             hovered => { root.picked = 0; }
             clicked => { root.choose(0); }
         }
         Choice {
-            x: 10 * root.v; y: 156 * root.v; width: 720 * root.v; height: 142 * root.v;
+            x: 10 * root.v; y: 122 * root.v; width: 720 * root.v; height: 108 * root.v;
             v: root.v; name: "DEH-P7600MP"; picture: @image-url("blue/thumb.png"); current: root.picked == 1;
             hovered => { root.picked = 1; }
             clicked => { root.choose(1); }
         }
         Choice {
-            x: 10 * root.v; y: 302 * root.v; width: 720 * root.v; height: 72 * root.v;
-            v: root.v; name: root.no-radio; current: root.picked == 2;
+            x: 10 * root.v; y: 234 * root.v; width: 720 * root.v; height: 108 * root.v;
+            v: root.v; name: "DFX888"; picture: @image-url("silver/thumb.png"); current: root.picked == 2;
             hovered => { root.picked = 2; }
             clicked => { root.choose(2); }
+        }
+        Choice {
+            x: 10 * root.v; y: 346 * root.v; width: 720 * root.v; height: 54 * root.v;
+            v: root.v; name: root.no-radio; current: root.picked == 3;
+            hovered => { root.picked = 3; }
+            clicked => { root.choose(3); }
         }
     }
 }

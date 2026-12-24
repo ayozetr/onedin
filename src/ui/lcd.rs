@@ -37,7 +37,7 @@ pub fn meter_commands(level: f32) -> (String, String) {
 }
 
 /// Moves an outline made only of absolute `M`, `L` and `Z`.
-fn shift(path: &str, dx: f32, dy: f32, out: &mut String) {
+pub(super) fn shift(path: &str, dx: f32, dy: f32, out: &mut String) {
     for part in path.split_inclusive(|c: char| c.is_ascii_uppercase()) {
         let (numbers, letter) = part.split_at(part.len() - 1);
         if let Some((x, y)) = numbers.split_once(' ') {

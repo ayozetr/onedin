@@ -2,7 +2,7 @@
 
 F1 shows these in the app, for the radio that is fitted.
 
-## Both radios
+## All radios
 
 - **V** switches between the radio alone and the dashboard.
 - **R**, or a click on the tray, removes the radio or fits another.
@@ -54,3 +54,28 @@ To store a Spotify playlist: copy its link, press BAND, and hold 1-6.
 | 1-6 | 1-6 | Spotify: playlists. USB: as on the red one | Spotify: store a link |
 
 To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.
+
+## Silver: Panasonic DFX888
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| SOURCE | S | Next source | Power off |
+| VOL | ↑ ↓ | Volume; in menus and lists, move | Keeps going |
+| TUNE/TRACK | ← → | Up: next song. Down: previous | Seek |
+| SEL | Enter | Menu, confirm | |
+| PTY | F or / | Browse music (USB) | |
+| AF | Esc or Backspace | Back | Dim the lights |
+| DISP | D | Artist and title, title, artist, album, time, clock | |
+| TA | C (Shift+C goes back) | Another way to show the spectrum | |
+| BAND | B | Spotify: playlists or functions on 1-6 | Quit |
+| 3-D | | Next equaliser curve | |
+| OPEN | J | Eject the disc; without one, choose the music folder | |
+| 1, 2 | 1, 2 | Previous, next folder (USB) | |
+| 3 | 3 or Space | Pause | |
+| 4 | 4 | Shuffle | |
+| 5 | 5 | Back to the start of the song | |
+| 6 | 6 | Repeat: all, one, off | |
+
+The gauge at the left shows the volume, the fans beside it the level of each
+channel, and LOUD the super bass. The bars are the music's real spectrum, so
+they rest while Spotify plays.

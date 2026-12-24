@@ -1,6 +1,6 @@
 use super::oel::Panel;
-use super::press::{HOLD, Press, blue_button, button_name, key_button, name_button};
-use super::{Dial, Meter, Pose, Step, meter_commands, steps, text_commands};
+use super::press::{HOLD, Press, blue_button, button_name, key_button, name_button, silver_button};
+use super::{Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands};
 use crate::audio::Engine;
 use crate::core::{Button, Command, Display, Input, Repeat, Source};
 use crate::disc;
@@ -27,15 +27,19 @@ const TICK: Duration = Duration::from_millis(50);
 const FRAME: Duration = Duration::from_millis(33);
 /// The blue display's own pace, which is that of its clips.
 const SLOW_FRAME: Duration = Duration::from_millis(55);
+/// A volume key held down waits this many beats, then turns the volume at each one.
+const BEAT: Duration = Duration::from_millis(100);
+const BEATS: u32 = 4;
 /// How long the last save may take before the window closes anyway.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The faceplates to choose from, in the order they are listed.
-const MODELS: [Model; 3] = [Model::Deh09bt, Model::DehP7600mp, Model::None];
+const MODELS: [Model; 4] = [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::None];
 
 /// Width over height.
 fn aspect(view: View, model: Model) -> f32 {
     match (view, model) {
         (View::Radio, Model::DehP7600mp) => 1848.0 / 594.0,
+        (View::Radio, Model::Dfx888) => 1848.0 / 560.0,
         (View::Radio, _) => 1400.0 / 431.0,
         (View::Dashboard, _) => 1400.0 / 1810.0,
     }
@@ -61,6 +65,10 @@ impl Shape {
 
     fn is_blue(&self) -> bool {
         self.model.get() == Model::DehP7600mp
+    }
+
+    fn is_silver(&self) -> bool {
+        self.model.get() == Model::Dfx888
     }
 
     fn width(&self) -> &Cell<Option<f32>> {
@@ -100,7 +108,11 @@ impl Shape {
 
 /// What the interface calls a faceplate.
 fn face_number(model: Model) -> i32 {
-    i32::from(model == Model::DehP7600mp)
+    match model {
+        Model::DehP7600mp => 1,
+        Model::Dfx888 => 2,
+        Model::Deh09bt | Model::None => 0,
+    }
 }
 
 fn screen_height(app: &App) -> Option<f32> {
@@ -161,9 +173,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let panel = Rc::new(RefCell::new(Panel::new(stored.layout, stored.clip.as_deref())));
-    let release = gestures(&app, &tx, &shown, &shape, &panel);
+    let silver = Rc::new(RefCell::new(Silver::new(stored.pattern)));
+    let release = gestures(&app, &tx, &shown, &shape, &panel, &silver);
     faces(&app, &tx, engine.clone(), &shape);
-    let _meter = meter(&app, engine, shown, shape.clone(), panel);
+    let _meter = meter(&app, engine, shown, shape.clone(), panel, silver);
     window_events(&app, &tx, shape, release);
     app.show()?;
     // Changing the view may close the window for a moment; that is not the end.
@@ -241,6 +254,9 @@ fn show(app: &App, display: &Display) {
     app.set_repeat(display.repeat != Repeat::Off);
     app.set_repeat_one(display.repeat == Repeat::One);
     app.set_playing(display.playing);
+    app.set_loud(display.loud);
+    app.set_mute(display.volume == 0);
+    app.set_disc(display.source == Source::Cd);
 }
 
 /// Asks for a clean exit, and makes sure of it.
@@ -256,6 +272,7 @@ fn gestures(
     shown: &Arc<Mutex<Option<Display>>>,
     shape: &Rc<Shape>,
     panel: &Rc<RefCell<Panel>>,
+    silver: &Rc<RefCell<Silver>>,
 ) -> impl Fn() + 'static {
     let press = Rc::new(RefCell::new(Press::default()));
     let dial = Rc::new(RefCell::new(Dial::default()));
@@ -266,16 +283,18 @@ fn gestures(
     };
 
     let down = {
-        let (press, timer, weak, send, shown) =
-            (press.clone(), timer.clone(), app.as_weak(), send.clone(), shown.clone());
-        Rc::new(move |button: Button| {
+        let (press, timer, weak, send, shown, shape) =
+            (press.clone(), timer.clone(), app.as_weak(), send.clone(), shown.clone(), shape.clone());
+        Rc::new(move |key: Button| {
             // Whatever was down before is over, so its hold always ends.
             let before = press.borrow_mut().up();
             if let Some(input) = before {
                 send(input);
             }
+            let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
+            let button = if shape.is_silver() { silver_button(key, presets) } else { key };
             press.borrow_mut().down(button);
-            weak.unwrap().set_down(button_name(button).into());
+            weak.unwrap().set_down(button_name(key).into());
             let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
             timer.start(TimerMode::SingleShot, HOLD, move || {
                 let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
@@ -320,12 +339,41 @@ fn gestures(
             }
         })
     };
+    // On the silver faceplate one key works on its display, too: another way to show the spectrum.
+    let spectrum = {
+        let (silver, tx, shown) = (silver.clone(), tx.clone(), shown.clone());
+        Rc::new(move |by: i8| {
+            let on = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.on);
+            if on {
+                let mut silver = silver.borrow_mut();
+                silver.step(by);
+                let _ = tx.send(Message::Pattern(silver.pattern()));
+            }
+        })
+    };
+    // Its volume keys go on for as long as they are held.
+    let rocker = Rc::new(Timer::default());
     {
         let (down, since, weak) = (down.clone(), since.clone(), app.as_weak());
+        let (spectrum, rocker, send) = (spectrum.clone(), rocker.clone(), send.clone());
         app.on_key_down(move |name| {
             if name == "clip" {
                 since.set(Some(Instant::now()));
                 weak.unwrap().set_down(name);
+            } else if name == "pattern" {
+                weak.unwrap().set_down(name);
+                spectrum(1);
+            } else if name == "louder" || name == "quieter" {
+                let steps = if name == "louder" { 1 } else { -1 };
+                weak.unwrap().set_down(name);
+                send(Input::Turn(steps));
+                let (send, beats) = (send.clone(), Cell::new(0));
+                rocker.start(TimerMode::Repeated, BEAT, move || {
+                    beats.set(beats.get() + 1);
+                    if beats.get() > BEATS {
+                        send(Input::Turn(steps));
+                    }
+                });
             } else if let Some(button) = name_button(&name) {
                 down(button);
             }
@@ -333,12 +381,16 @@ fn gestures(
     }
     {
         let (up, since, weak, screen) = (up.clone(), since.clone(), app.as_weak(), screen.clone());
-        app.on_key_up(move |name| match since.take() {
-            Some(then) if name == "clip" => {
-                weak.unwrap().set_down("".into());
-                screen(if then.elapsed() >= HOLD { |p| p.layout = p.layout.next() } else { |p| p.step(1) });
+        let rocker = rocker.clone();
+        app.on_key_up(move |name| {
+            rocker.stop();
+            match since.take() {
+                Some(then) if name == "clip" => {
+                    weak.unwrap().set_down("".into());
+                    screen(if then.elapsed() >= HOLD { |p| p.layout = p.layout.next() } else { |p| p.step(1) });
+                }
+                _ => up(),
             }
-            _ => up(),
         });
     }
     {
@@ -454,8 +506,12 @@ fn gestures(
                 }
                 return true;
             }
+            if shape.is_silver() && text.eq_ignore_ascii_case("c") {
+                spectrum(if text.as_str() == "c" { 1 } else { -1 });
+                return true;
+            }
             let button = match key_button(&text) {
-                Some(_) if shape.is_blue() && text.as_str() == " " => Some(Button::Pause),
+                Some(_) if (shape.is_blue() || shape.is_silver()) && text.as_str() == " " => Some(Button::Pause),
                 Some(button) if shape.is_blue() => blue_button(button),
                 button => button,
             };
@@ -471,6 +527,7 @@ fn gestures(
     let weak = app.as_weak();
     move || {
         timer.stop();
+        rocker.stop();
         if let Some(app) = weak.upgrade() {
             app.set_down("".into());
         }
@@ -554,13 +611,14 @@ fn act(app: &App, step: Step, tx: &Sender<Message>, engine: &Engine, shape: &Sha
     }
 }
 
-/// Redraws what moves: the red faceplate's level meter, or the blue one's display.
+/// Redraws what moves: the red faceplate's level meter, or the display of the others.
 fn meter(
     app: &App,
     engine: Arc<Engine>,
     shown: Arc<Mutex<Option<Display>>>,
     shape: Rc<Shape>,
     panel: Rc<RefCell<Panel>>,
+    silver: Rc<RefCell<Silver>>,
 ) -> Timer {
     let (weak, timer) = (app.as_weak(), Timer::default());
     let meters = RefCell::new([Meter::default(), Meter::default()]);
@@ -572,7 +630,7 @@ fn meter(
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
         *then = Instant::now();
-        let peaks = engine.take_levels();
+        let (peaks, bands) = (engine.take_levels(), engine.take_bands());
         let mut meters = meters.borrow_mut();
         let levels = [0, 1].map(|i| meters[i].update(if live { peaks[i] } else { 0.0 }, passed.as_secs_f32()));
         let app = weak.unwrap();
@@ -589,6 +647,17 @@ fn meter(
             let size = ((window.width as f32 * share / WIDTH as f32).ceil() as usize).clamp(1, 6);
             if let Some(picture) = panel.borrow_mut().picture(&display, levels, passed, size) {
                 app.set_screen(picture);
+            }
+            return;
+        }
+        if shape.is_silver() {
+            let Some(display) = display.filter(|_| app.get_fitted()) else { return };
+            let bands = if live { bands } else { Default::default() };
+            if let Some(picture) = silver.borrow_mut().picture(&display, levels, bands, passed) {
+                app.set_silver_text(picture.text.into());
+                app.set_silver_bars(picture.bars.into());
+                app.set_silver_green(picture.green.into());
+                app.set_silver_white(picture.white.into());
             }
             return;
         }
@@ -709,6 +778,64 @@ const BLUE_EN: (Rows, Rows) = (
     ],
 );
 
+const SILVER_ES: (Rows, Rows) = (
+    [
+        ("SOURCE  (S)", "Cambia de fuente. Mantener: apagar"),
+        ("VOL  (↑ ↓)", "Volumen; en los menús, moverse"),
+        ("TUNE/TRACK  (← →)", "Canción. Mantener: avanzar"),
+        ("SEL  (Intro)", "Menú y confirmar"),
+        ("PTY  (F)", "Buscar música (USB)"),
+        ("AF  (Esc)", "Volver"),
+        ("DISP  (D)", "Todo, título, artista, álbum, tiempo, hora"),
+        ("TA  (C)", "Cambiar el dibujo de las barras"),
+        ("OPEN  (J)", "Sacar el disco, o elegir la carpeta (E)"),
+        ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+        ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
+    ],
+    [
+        ("1  2", "Carpeta anterior y siguiente (USB)"),
+        ("3  (Espacio)", "Pausa"),
+        ("4", "Aleatorio"),
+        ("5", "Volver al principio de la canción"),
+        ("6", "Repetir: todo, una, no"),
+        ("3-D", "Siguiente ecualización (USB)"),
+        ("BAND  (B)", "Spotify: listas o funciones en 1-6"),
+        ("1-6 con listas", "Abrir una lista. Mantener: guardar"),
+        ("AF mantenido", "Atenuar la luz"),
+        ("V", "Cambiar entre radio y salpicadero"),
+        ("R  (bandeja)", "Quitar o cambiar la radio"),
+    ],
+);
+
+const SILVER_EN: (Rows, Rows) = (
+    [
+        ("SOURCE  (S)", "Next source. Hold: power off"),
+        ("VOL  (↑ ↓)", "Volume; in menus, move"),
+        ("TUNE/TRACK  (← →)", "Song. Hold: seek"),
+        ("SEL  (Enter)", "Menu and confirm"),
+        ("PTY  (F)", "Browse music (USB)"),
+        ("AF  (Esc)", "Back"),
+        ("DISP  (D)", "All, title, artist, album, time, clock"),
+        ("TA  (C)", "Change how the bars look"),
+        ("OPEN  (J)", "Eject the disc, or choose the folder (E)"),
+        ("Drag", "Move the window; edges: resize"),
+        ("P,  Ctrl+Q", "Power; quit"),
+    ],
+    [
+        ("1  2", "Previous and next folder (USB)"),
+        ("3  (Space)", "Pause"),
+        ("4", "Shuffle"),
+        ("5", "Back to the start of the song"),
+        ("6", "Repeat: all, one, off"),
+        ("3-D", "Next equaliser curve (USB)"),
+        ("BAND  (B)", "Spotify: playlists or functions on 1-6"),
+        ("1-6, playlists", "Open a playlist. Hold: store the link"),
+        ("AF, held", "Dim the lights"),
+        ("V", "Switch between radio and dashboard"),
+        ("R  (tray)", "Remove or change the radio"),
+    ],
+);
+
 fn help(app: &App, model: Model) {
     let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -779,6 +906,9 @@ fn help(app: &App, model: Model) {
     };
     if model == Model::DehP7600mp {
         (left, right) = if spanish { BLUE_ES } else { BLUE_EN };
+    }
+    if model == Model::Dfx888 {
+        (left, right) = if spanish { SILVER_ES } else { SILVER_EN };
     }
     let rows = |rows: Rows| {
         let rows: Vec<HelpRow> =

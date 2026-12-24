@@ -357,26 +357,26 @@ fn scroll_wraps() {
 #[test]
 fn without_its_face_the_radio_is_dead() {
     let mut r = radio(U);
-    assert_eq!(r.handle(Input::Face(false)), vec![Command::Deactivate(U)]);
+    assert_eq!(r.handle(Input::Face(None)), vec![Command::Deactivate(U)]);
     assert!(!r.display().on);
-    assert_eq!(r.handle(Input::Face(false)), vec![]);
+    assert_eq!(r.handle(Input::Face(None)), vec![]);
     for input in [Press(Src), Press(Next), Hold(Band), Hold(Src), Turn(3), Input::Power, Tick(ms(500))] {
         assert_eq!(r.handle(input.clone()), vec![], "{input:?}");
     }
     assert!(!r.display().on);
-    assert_eq!(r.handle(Input::Face(true))[0], Command::Activate(U));
+    assert_eq!(r.handle(Input::Face(Some("PIONEER")))[0], Command::Activate(U));
     assert_eq!((r.display().on, text(&r).as_str()), (true, "PIONEER"));
     r.handle(Tick(ms(2100)));
     assert_eq!(text(&r), "RAKATA");
-    assert_eq!(r.handle(Input::Face(true)), vec![], "already there");
+    assert_eq!(r.handle(Input::Face(Some("PIONEER"))), vec![], "already there");
 }
 
 #[test]
 fn a_face_put_back_turns_on_even_if_it_was_off() {
     let mut r = radio(S);
     r.handle(Hold(Src));
-    assert_eq!(r.handle(Input::Face(false)), vec![]);
-    assert_eq!(r.handle(Input::Face(true)), vec![Command::Activate(S)]);
+    assert_eq!(r.handle(Input::Face(None)), vec![]);
+    assert_eq!(r.handle(Input::Face(Some("PIONEER"))), vec![Command::Activate(S)]);
 }
 
 #[test]
@@ -490,9 +490,9 @@ fn a_disc_turns_the_radio_on_but_waits_for_a_faceplate() {
     r.handle(Hold(Src));
     assert_eq!(r.handle(Press(Eject)), vec![Command::Eject], "also when off");
     let mut r = radio(U);
-    r.handle(Input::Face(false));
+    r.handle(Input::Face(None));
     assert_eq!(r.handle(Input::Drive(DISC)), vec![]);
-    assert!(to_cd(&r.handle(Input::Face(true))));
+    assert!(to_cd(&r.handle(Input::Face(Some("PIONEER")))));
 }
 
 #[test]

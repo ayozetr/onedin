@@ -7,7 +7,7 @@ throughout, and not resampled when the output already runs at the file's rate.
 Formats: MP3, AAC/M4A, FLAC, WAV and Ogg Vorbis. WMA is not supported.
 
 Spotify is different: OneDIN only controls the desktop app, which makes the
-sound itself. The equaliser and the level meters therefore work with local
+sound itself. The equaliser, the level meters and the spectrum therefore work with local
 files only.
 
 ## Discs
@@ -37,6 +37,7 @@ The results are in the repository, so this is only needed to change them.
 | `art/red.py` | `ui/red`, `ui/red_keys.slint`, `src/ui/segments.rs` | fontTools |
 | `art/dash.py` | `ui/dash`, `ui/red/off.png`, `ui/red/thumb.png` | fontTools, rsvg-convert, ImageMagick |
 | `art/blue.py` | `ui/blue`, from a photograph | rsvg-convert, NumPy, Pillow |
+| `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs`, from two photographs | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
 ## The blue radio's display
 
@@ -44,3 +45,9 @@ It has 256x64 dots and plays the 83 `.lkd` clips in `assets/clips`. A `.lkd`
 file is a 20-byte header followed by a gzipped tar with one tall BMP, its frames
 stacked. The clips called `meter` hold one frame per sound level, for the left
 channel and then the right one.
+
+## The silver radio's display
+
+It is drawn as outlines measured on the photographs. Eight band-pass filters
+between 60 Hz and 14 kHz listen to the music before the volume and the
+equaliser, and move the bars.

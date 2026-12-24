@@ -8,7 +8,7 @@ mod mixer;
 mod resample;
 
 pub use decode::{AudioError, FileReader};
-pub use dsp::{Dsp, volume_gain};
+pub use dsp::{Dsp, Spectrum, volume_gain};
 pub use engine::Engine;
 pub use feeder::{AudioEvent, Feeder};
 pub use mixer::Mixer;
@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// Everything is interleaved stereo from the decoder onwards.
 pub const CHANNELS: usize = 2;
+/// How many parts a spectrum has.
+pub const BANDS: usize = 8;
 
 /// Values both halves can read without waiting for each other.
 pub struct Shared {
@@ -31,6 +33,7 @@ pub struct Shared {
     /// Frames played since the last flush.
     played: AtomicU64,
     levels: [AtomicU32; CHANNELS],
+    bands: [AtomicU32; BANDS],
     /// Counts the clicks asked for.
     clicks: AtomicU32,
 }
@@ -45,6 +48,7 @@ impl Default for Shared {
             flushed: AtomicU32::new(0),
             played: AtomicU64::new(0),
             levels: Default::default(),
+            bands: Default::default(),
             clicks: AtomicU32::new(0),
         }
     }
@@ -77,5 +81,10 @@ impl Shared {
     /// Peak level per channel since the last call, before volume.
     pub fn take_levels(&self) -> [f32; CHANNELS] {
         self.levels.each_ref().map(|l| f32::from_bits(l.swap(0, Relaxed)))
+    }
+
+    /// The same for each band of the spectrum, from bass to treble.
+    pub fn take_bands(&self) -> [f32; BANDS] {
+        self.bands.each_ref().map(|l| f32::from_bits(l.swap(0, Relaxed)))
     }
 }

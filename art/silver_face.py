@@ -211,9 +211,12 @@ def legends(light, arrows):
     return f'<g fill="{light}">' + "".join(map(path, VOL)) + path(SELECT) + path(text("TUNE", 308, 384, 303, 19.5, "b")) + path(text("TRACK", 299, 392, 330, 19.5, "b")) + f'</g><g stroke="{light}">' + chevron(LOUDER, 2.6) + chevron(QUIETER, 2.6) + f'</g><g fill="{arrows}">' + path(FF) + path(REW) + "</g>"
 
 def key_shapes():
-    """The outline of every key but the volume's, to light the pressed one."""
+    """The outlines of the keys, to light the pressed one; the volume key, the knob and SEL are apart."""
+    return "".join(path(d) for d in [OPEN, *(d for d, _ in KEYS.values()), *(slab(*k) for k in BLACK.values())])
+
+def knob_shapes():
     knob = f'<mask id="round"><circle cx="348" cy="305" r="97" fill="#fff"/>{path(LENS, 'stroke="#000" stroke-width="1.300"')}</mask><rect x="240" y="200" width="216" height="210" mask="url(#round)"/>'
-    return knob + "".join(path(d) for d in [SEL, OPEN, *(d for d, _ in KEYS.values()), *(slab(*k) for k in BLACK.values())])
+    return knob + path(SEL)
 
 def lights():
     """What the power adds, to be laid over `face`."""

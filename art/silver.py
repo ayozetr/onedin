@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter
 from silver_display import dark_parts, steady_parts, write_shapes
-from silver_face import DEFS, ROCKER, face, key_shapes, lens, lights
+from silver_face import DEFS, ROCKER, face, key_shapes, knob_shapes, lens, lights
 
 HERE = Path(__file__).parent
 OUT = HERE.parent / "ui" / "silver"
@@ -99,11 +99,13 @@ def main():
     save("lit", rgb, total)
 
     whole = mix(off, rgb, total)
-    # Each key lights up to its own edge; the two halves of the volume key fade into each other.
-    yy = np.mgrid[0:H, 0:W][0]
+    # Each key lights up to its own edge, and the two halves of one fade into each other. The knob and SEL
+    # are apart, so that the box of a key next to them does not light a corner of theirs.
+    yy, xx = np.mgrid[0:H, 0:W]
     volume = drawn(f'<path d="{ROCKER}"/>') * step(np.abs(yy - 294.0), 0, 40)
-    hot = np.maximum(drawn(key_shapes()), volume)
-    save("hot", whole * 1.15 + 38, hot)
+    halves = np.where(yy > 430, np.min([step(np.abs(xx - x), 0, 16) for x in (772.0, 1008.0, 1243.0)], 0), 1)
+    save("hot", whole * 1.15 + 38, np.maximum(drawn(key_shapes()) * halves, volume))
+    save("hot-knob", whole * 1.15 + 38, drawn(knob_shapes()) * step(np.abs(yy - 303.0), 0, 16))
     Image.fromarray(np.dstack([whole, edge * 255]).round().clip(0, 255).astype("uint8"), "RGBA").resize((480, round(480 * H / W)), Image.LANCZOS).save(OUT / "thumb.png", optimize=True)
     write_shapes()
 

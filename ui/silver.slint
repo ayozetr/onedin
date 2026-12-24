@@ -28,6 +28,7 @@ export component SilverFace inherits Rectangle {
 
     property <bool> fine: root.width / 1phx > 1000;
     property <image> hot: root.fine ? @image-url("silver/hot.png") : @image-url("silver/hot-small.png");
+    property <image> hot-knob: root.fine ? @image-url("silver/hot-knob.png") : @image-url("silver/hot-knob-small.png");
 
     width: 1848 * root.u; height: 560 * root.u;
     Image { width: 100%; height: 100%; source: root.fine ? @image-url("silver/off.png") : @image-url("silver/off-small.png"); }
@@ -76,7 +77,8 @@ export component SilverFace inherits Rectangle {
         { id: "n5", x: 1127, y: 436, w: 116, h: 63 }, { id: "n6", x: 1243, y: 436, w: 113, h: 63 },
         { id: "eq", x: 1365, y: 436, w: 121, h: 62 }, { id: "search", x: 1494, y: 436, w: 120, h: 60 },
     ] : Pressed {
-        u: root.u; light: root.light; tall: 560; picture: root.hot; id: spot.id; down: root.down == spot.id;
+        u: root.u; light: root.light; tall: 560; id: spot.id;
+        picture: spot.id == "dial" || spot.id == "next" || spot.id == "prev" ? root.hot-knob : root.hot; down: root.down == spot.id;
         px: spot.x; py: spot.y; pw: spot.w; ph: spot.h;
         pressed => { root.key-down(spot.id); }
         released => { root.key-up(spot.id); }

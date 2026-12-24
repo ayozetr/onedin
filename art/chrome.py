@@ -92,6 +92,11 @@ def main():
     save("hot", whole * 1.12 + 34, one)
     save("hot-knob", whole * 1.12 + 34, two)
     save("hot-disc", whole * 1.12 + 34, disc)
+    # In the list of radios its display shows the city, in the colours of src/ui/chrome.rs.
+    city = np.frombuffer((ROOT / "assets" / "scenes" / "city.gray").read_bytes(), "u1").reshape(ROWS, COLUMNS)
+    tones = np.stack([np.interp(city, [0, 80, 150, 215, 255], c) for c in ([3, 2, 0, 10, 120], [6, 44, 104, 172, 234], [24, 146, 206, 232, 255])], -1)
+    y, x = (np.arange(248) * ROWS // 248)[:, None], np.arange(930) * COLUMNS // 930
+    whole[158:406, 547:1477] = tones[y, x]
     plate.thumb(whole, edge)
 
 if __name__ == "__main__":

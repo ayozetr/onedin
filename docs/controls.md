@@ -67,7 +67,7 @@ To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.
 | AF | Esc or Backspace | Back | Dim the lights |
 | DISP | D | Artist and title, title, artist, album, time, clock | |
 | TA | C (Shift+C goes back) | Another way to show the spectrum | |
-| BAND | B | Spotify: playlists or functions on 1-6 | Quit |
+| BAND | B | Spotify: playlists or functions on 1-6 | |
 | 3-D | | Next equaliser curve | |
 | OPEN | J | Eject the disc; without one, choose the music folder | |
 | 1, 2 | 1, 2 | Previous, next folder (USB) | |

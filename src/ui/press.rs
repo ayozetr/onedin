@@ -14,11 +14,12 @@ impl Press {
         self.down = Some((button, false));
     }
 
-    /// Called once the key has been down for `HOLD`.
-    pub fn held(&mut self, presets: bool) -> Option<Input> {
+    /// Called once the key has been down for `HOLD`. Only the red radio's BAND closes the app: it has the way out printed on it.
+    pub fn held(&mut self, presets: bool, silver: bool) -> Option<Input> {
         let (button, held) = self.down.as_mut()?;
         *held = match button {
-            Button::Src | Button::Band | Button::Back | Button::Prev | Button::Next => true,
+            Button::Band => !silver,
+            Button::Src | Button::Back | Button::Prev | Button::Next => true,
             Button::Left | Button::Right | Button::Enter | Button::Func | Button::Key(_) => true,
             Button::Num(_) => presets,
             _ => false,

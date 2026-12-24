@@ -12,13 +12,13 @@ fn presses_and_holds() {
     p.down(Button::Next);
     assert_eq!(p.up(), Some(Input::Press(Button::Next)));
     p.down(Button::Next);
-    assert_eq!(p.held(false), Some(Input::Hold(Button::Next)));
+    assert_eq!(p.held(false, false), Some(Input::Hold(Button::Next)));
     assert_eq!(p.up(), Some(Input::HoldEnd(Button::Next)));
     p.down(Button::Num(4));
-    assert_eq!(p.held(false), None);
+    assert_eq!(p.held(false, false), None);
     assert_eq!(p.up(), Some(Input::Press(Button::Num(4))), "a slow press still counts");
     p.down(Button::Num(4));
-    assert_eq!(p.held(true), Some(Input::Hold(Button::Num(4))));
+    assert_eq!(p.held(true, false), Some(Input::Hold(Button::Num(4))));
     assert_eq!((p.up(), p.up()), (Some(Input::HoldEnd(Button::Num(4))), None));
 }
 
@@ -83,7 +83,7 @@ fn losing_the_keyboard_ends_a_hold_but_presses_nothing() {
     p.down(Button::Next);
     assert_eq!(p.cancel(), None);
     p.down(Button::Next);
-    p.held(false);
+    p.held(false, false);
     assert_eq!((p.cancel(), p.up()), (Some(Input::HoldEnd(Button::Next)), None));
 }
 
@@ -132,7 +132,7 @@ fn blue_keys() {
     assert_eq!((blue("3"), blue("f"), blue("b")), (Some(Button::Key(3)), Some(Button::Enter), None));
     let mut p = Press::default();
     p.down(Button::Right);
-    assert_eq!(p.held(false), Some(Input::Hold(Button::Right)));
+    assert_eq!(p.held(false, false), Some(Input::Hold(Button::Right)));
 }
 
 #[test]
@@ -141,6 +141,16 @@ fn one_faceplate_leaves_before_the_other_comes() {
     let at = |step| list.iter().position(|s| *s == step).unwrap();
     assert!(at(Step::Clear) < at(Step::Take(Model::DehP7600mp, Pose::Away)));
     assert_eq!(list[list.len() - 2..], [Step::Click(Model::DehP7600mp), Step::Clear]);
+}
+
+#[test]
+fn only_the_red_band_key_closes_the_app() {
+    let mut p = Press::default();
+    p.down(Button::Band);
+    assert_eq!(p.held(false, true), None);
+    assert_eq!(p.up(), Some(Input::Press(Button::Band)), "a slow press still counts");
+    p.down(Button::Band);
+    assert_eq!(p.held(false, false), Some(Input::Hold(Button::Band)));
 }
 
 #[test]

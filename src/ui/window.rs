@@ -295,10 +295,10 @@ fn gestures(
             let button = if shape.is_silver() { silver_button(key, presets) } else { key };
             press.borrow_mut().down(button);
             weak.unwrap().set_down(button_name(key).into());
-            let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
+            let (press, send, shown, silver) = (press.clone(), send.clone(), shown.clone(), shape.is_silver());
             timer.start(TimerMode::SingleShot, HOLD, move || {
                 let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
-                let input = press.borrow_mut().held(presets);
+                let input = press.borrow_mut().held(presets, silver);
                 if let Some(input) = input {
                     send(input);
                 }

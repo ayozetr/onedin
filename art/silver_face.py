@@ -82,6 +82,8 @@ BLACK = {  # black keys: left and right at the top, at the bottom, top, bottom
     "disp": (588, 630, 623, 580, 436, 474), "12": (669, 881, 868, 660, 436, 486), "34": (908, 1118, 1104, 895, 436, 491),
     "56": (1143, 1354, 1341, 1130, 436, 494), "3d": (1381, 1483, 1469, 1368, 437, 494), "pty": (1511, 1607, 1592, 1498, 437, 490),
 }
+OPEN = "M1648 117H1748Q1761 119 1762 132V156Q1762 164 1752 164H1666Q1658 164 1656 156Z"
+
 def slab(a, b, c, d, t, u, r=7, inset=0.0):
     i = inset
     p = [(a + i * 1.2, t + i), (b - i, t + i), (c - i * 1.2, u - i), (d + i, u - i)]
@@ -197,8 +199,7 @@ def face():
           path(SEL, 'fill="#141313" stroke="#141313" stroke-width="5" stroke-linejoin="round"'), path(SEL, 'fill="url(#selKey)"'), path(SEL, 'fill="none" stroke="#dcdad7" stroke-width="1.200" opacity=".75"'),
           legends("#e2e0dd", "#56749f")]
     o += [blue_key(k, False) for k in KEYS] + [black_key(k) for k in BLACK] + [print_on_keys()]
-    open_key = "M1648 117H1748Q1761 119 1762 132V156Q1762 164 1752 164H1666Q1658 164 1656 156Z"
-    o += [path(open_key, 'fill="#04050a" stroke="#04050a" stroke-width="4"'), path(open_key, 'fill="url(#jet)" stroke="#50535c" stroke-width="1"'), path("M1660 124H1746Q1753 125 1754 132V150Q1754 157 1746 157H1671Q1666 157 1665 151Z", 'fill="#101114" stroke="#3a3c42" stroke-width="1"'),
+    o += [path(OPEN, 'fill="#04050a" stroke="#04050a" stroke-width="4"'), path(OPEN, 'fill="url(#jet)" stroke="#50535c" stroke-width="1"'), path("M1660 124H1746Q1753 125 1754 132V150Q1754 157 1746 157H1671Q1666 157 1665 151Z", 'fill="#101114" stroke="#3a3c42" stroke-width="1"'),
           path("M1662 124H1745", 'stroke="#c9ccd6" stroke-width="1.400" opacity=".7"'), path(text("OPEN", 1677, 1745, 150, 16, "b", 0, .6), 'fill="#17181b" stroke="#9a9da6" stroke-width="1.100"')]
     return "".join(o)
 
@@ -208,6 +209,11 @@ def lens():
 
 def legends(light, arrows):
     return f'<g fill="{light}">' + "".join(map(path, VOL)) + path(SELECT) + path(text("TUNE", 308, 384, 303, 19.5, "b")) + path(text("TRACK", 299, 392, 330, 19.5, "b")) + f'</g><g stroke="{light}">' + chevron(LOUDER, 2.6) + chevron(QUIETER, 2.6) + f'</g><g fill="{arrows}">' + path(FF) + path(REW) + "</g>"
+
+def key_shapes():
+    """The outline of every key but the volume's, to light the pressed one."""
+    knob = f'<mask id="round"><circle cx="348" cy="305" r="97" fill="#fff"/>{path(LENS, 'stroke="#000" stroke-width="1.300"')}</mask><rect x="240" y="200" width="216" height="210" mask="url(#round)"/>'
+    return knob + "".join(path(d) for d in [SEL, OPEN, *(d for d, _ in KEYS.values()), *(slab(*k) for k in BLACK.values())])
 
 def lights():
     """What the power adds, to be laid over `face`."""

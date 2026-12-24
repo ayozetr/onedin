@@ -626,7 +626,8 @@ fn meter(
     let waited = Cell::new(Duration::ZERO);
     timer.start(TimerMode::Repeated, FRAME, move || {
         let display = shown.lock().expect("no panics while holding it").clone();
-        let live = display.as_ref().is_some_and(|d| d.source != Source::Spotify && d.on);
+        let live = display.as_ref().is_some_and(|d| d.on);
+        engine.listen_to_spotify(live && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
         *then = Instant::now();

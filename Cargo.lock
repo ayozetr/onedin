@@ -3548,6 +3548,7 @@ dependencies = [
  "libc",
  "lofty",
  "notify",
+ "pipewire",
  "rfd",
  "rtrb",
  "rubato",

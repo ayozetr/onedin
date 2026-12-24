@@ -7,8 +7,11 @@ throughout, and not resampled when the output already runs at the file's rate.
 Formats: MP3, AAC/M4A, FLAC, WAV and Ogg Vorbis. WMA is not supported.
 
 Spotify is different: OneDIN only controls the desktop app, which makes the
-sound itself. The equaliser, the level meters and the spectrum therefore work with local
-files only.
+sound itself. The equaliser therefore works with local files only. For the level
+meters and the spectrum, OneDIN measures a copy of Spotify's output that
+PipeWire gives it: only while Spotify is the source, only that app, never the
+microphone, and nothing is recorded. This needs WirePlumber. Turning Spotify's
+own volume down also lowers the bars.
 
 ## Discs
 

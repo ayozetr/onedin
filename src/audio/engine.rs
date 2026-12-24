@@ -1,11 +1,11 @@
-use super::{AudioError, AudioEvent, BANDS, CHANNELS, Feeder, Mixer, Shared};
+use super::{AudioError, AudioEvent, BANDS, CHANNELS, Feeder, Listener, Mixer, Shared};
 use crate::core::Eq3;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat, StreamConfig};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,7 @@ pub struct Engine {
     thread: Option<JoinHandle<()>>,
     /// Numbers every start and stop, so late events can be told apart.
     session: AtomicU64,
+    listener: Mutex<Option<Listener>>,
 }
 
 impl Engine {
@@ -40,7 +41,13 @@ impl Engine {
             .name("audio-feeder".into())
             .spawn(move || run(&worker_shared, &inbox, on_event))
             .expect("the system can start a thread");
-        Self { shared, orders: Some(orders), thread: Some(thread), session: AtomicU64::new(0) }
+        Self {
+            shared,
+            orders: Some(orders),
+            thread: Some(thread),
+            session: AtomicU64::new(0),
+            listener: Mutex::default(),
+        }
     }
 
     /// Returns the number its events will carry.
@@ -78,6 +85,14 @@ impl Engine {
     /// The sound of a faceplate snapping in.
     pub fn click(&self) {
         self.shared.click();
+    }
+
+    /// Whether the levels and the spectrum also follow what the Spotify app plays.
+    pub fn listen_to_spotify(&self, on: bool) {
+        let mut listener = self.listener.lock().expect("no panics while holding it");
+        if on != listener.is_some() {
+            *listener = on.then(|| Listener::new("spotify", self.shared.clone()));
+        }
     }
 
     /// Reads and resets the peak levels.

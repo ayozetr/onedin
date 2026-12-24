@@ -60,13 +60,7 @@ impl Mixer {
             chunk.commit_all();
         }
         out[count..].fill(0.0);
-        for (c, level) in self.shared.levels.iter().enumerate() {
-            let peak = out[..count].iter().skip(c).step_by(CHANNELS).fold(0f32, |m, s| m.max(s.abs()));
-            level.fetch_max(peak.to_bits(), Relaxed);
-        }
-        for (peak, band) in self.spectrum.peaks(&out[..count]).into_iter().zip(&self.shared.bands) {
-            band.fetch_max(peak.to_bits(), Relaxed);
-        }
+        self.shared.measure(&mut self.spectrum, &out[..count]);
         self.dsp.process(&mut out[..count], self.shared.eq(), wanted);
         self.shared.played.fetch_add((count / CHANNELS) as u64, Relaxed);
         let clicks = self.shared.clicks.load(Relaxed);

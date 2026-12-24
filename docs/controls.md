@@ -77,5 +77,5 @@ To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.
 | 6 | 6 | Repeat: all, one, off | |
 
 The gauge at the left shows the volume, the fans beside it the level of each
-channel, and LOUD the super bass. The bars are the music's real spectrum, so
-they rest while Spotify plays.
+channel, and LOUD the super bass. The bars are the music's real spectrum,
+Spotify's too.

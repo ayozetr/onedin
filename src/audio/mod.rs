@@ -4,6 +4,7 @@ mod decode;
 mod dsp;
 mod engine;
 mod feeder;
+mod listener;
 mod mixer;
 mod resample;
 
@@ -11,6 +12,7 @@ pub use decode::{AudioError, FileReader};
 pub use dsp::{Dsp, Spectrum, volume_gain};
 pub use engine::Engine;
 pub use feeder::{AudioEvent, Feeder};
+pub use listener::Listener;
 pub use mixer::Mixer;
 pub use resample::Resample;
 
@@ -76,6 +78,17 @@ impl Shared {
     fn eq(&self) -> Eq3 {
         let [bass, mid, treble, _] = self.eq.load(Relaxed).to_le_bytes().map(|v| v as i8);
         Eq3 { bass, mid, treble }
+    }
+
+    /// Adds these frames to the levels and the bands.
+    pub fn measure(&self, spectrum: &mut Spectrum, frames: &[f32]) {
+        for (c, level) in self.levels.iter().enumerate() {
+            let peak = frames.iter().skip(c).step_by(CHANNELS).fold(0f32, |m, s| m.max(s.abs()));
+            level.fetch_max(peak.to_bits(), Relaxed);
+        }
+        for (peak, band) in spectrum.peaks(frames).into_iter().zip(&self.bands) {
+            band.fetch_max(peak.to_bits(), Relaxed);
+        }
     }
 
     /// Peak level per channel since the last call, before volume.

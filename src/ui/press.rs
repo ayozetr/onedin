@@ -15,12 +15,12 @@ impl Press {
     }
 
     /// Called once the key has been down for `HOLD`. Only the red radio's BAND closes the app: it has the way out printed on it.
-    pub fn held(&mut self, presets: bool, silver: bool) -> Option<Input> {
+    pub fn held(&mut self, presets: bool, panasonic: bool) -> Option<Input> {
         let (button, held) = self.down.as_mut()?;
         *held = match button {
-            Button::Band => !silver,
+            Button::Band => !panasonic,
             Button::Src | Button::Back | Button::Prev | Button::Next => true,
-            Button::Left | Button::Right | Button::Enter | Button::Func | Button::Key(_) => true,
+            Button::Left | Button::Right | Button::Enter | Button::Func | Button::Menu | Button::Key(_) => true,
             Button::Num(_) => presets,
             _ => false,
         };
@@ -38,7 +38,7 @@ impl Press {
     }
 }
 
-const NAMES: [(&str, Button); 33] = [
+const NAMES: [(&str, Button); 37] = [
     ("src", Button::Src),
     ("phone", Button::Phone),
     ("band", Button::Band),
@@ -73,6 +73,11 @@ const NAMES: [(&str, Button); 33] = [
     ("k4", Button::Key(4)),
     ("k5", Button::Key(5)),
     ("k6", Button::Key(6)),
+    // The chrome one's.
+    ("menu", Button::Menu),
+    ("mute", Button::Mute),
+    ("brighter", Button::Brighter),
+    ("dimmer", Button::Dimmer),
 ];
 
 /// The button a faceplate key stands for.
@@ -108,6 +113,16 @@ pub fn silver_button(button: Button, presets: bool) -> Button {
     }
 }
 
+/// The chrome faceplate's key for a button of the red one.
+pub fn chrome_button(button: Button) -> Button {
+    match button {
+        Button::Dial => Button::Menu,
+        Button::Prev => Button::Left,
+        Button::Next => Button::Right,
+        other => other,
+    }
+}
+
 /// The button a typed character stands for.
 pub fn key_button(text: &str) -> Option<Button> {
     let key = |k: slint::platform::Key| char::from(k);
@@ -117,6 +132,7 @@ pub fn key_button(text: &str) -> Option<Button> {
         'b' => Button::Band,
         't' => Button::Phone,
         'e' => Button::Folder,
+        'm' => Button::Mute,
         'j' => Button::Eject,
         'd' => Button::Disp,
         '/' | 'f' => Button::Search,

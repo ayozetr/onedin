@@ -7,6 +7,7 @@ F1 shows these in the app, for the radio that is fitted.
 - **V** switches between the radio alone and the dashboard.
 - **R**, or a click on the tray, removes the radio or fits another.
 - **E** chooses the music folder.
+- **M** mutes, and mutes no more.
 - **P** is power and **Ctrl+Q** quits.
 - Drag the radio to move the window, and its edges to resize it.
 
@@ -79,3 +80,22 @@ To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.
 The gauge at the left shows the volume, the fans beside it the level of each
 channel, and LOUD the super bass. The bars are the music's real spectrum,
 Spotify's too.
+
+## Chrome: Panasonic CQ-DF801U
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| SOURCE | S | Next source | Power off |
+| VOL | ↑ ↓ | Volume; in menus and lists, move | Keeps going |
+| TUNE/TRACK | ← → | Previous, next song. In menus: back, confirm | Seek |
+| MENU | Enter | Menu, confirm | Browse music (F, USB) |
+| DISC ∧ ∨ | 2, 1 | Next, previous folder (USB) | |
+| BAND | Space | Pause | |
+| MUTE | M | Mute | |
+| DISP | C (Shift+C goes back) | City, sea, mountains, spectrum, only text | Artist and title, title, artist, album, time, clock (D) |
+| HDB | | Super bass | |
+| DIM | | Brighter, dimmer | |
+| OPEN | J | Eject the disc; without one, choose the music folder | |
+
+3 goes back to the start of the song, 5 is shuffle, 6 repeat, and B gives 1-6
+to playlists on Spotify.

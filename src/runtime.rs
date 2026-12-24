@@ -60,6 +60,8 @@ pub enum Message {
     Screen(Layout, String),
     /// The way the silver faceplate shows the spectrum.
     Pattern(u8),
+    /// What the chrome faceplate shows behind the text.
+    Scene(u8),
     /// The faceplate that is now in the slot.
     Fitted(Model),
 }
@@ -193,6 +195,7 @@ impl<O: Output> Runtime<O> {
             }
             Message::Screen(layout, clip) => (self.state.layout, self.state.clip) = (layout, Some(clip)),
             Message::Pattern(pattern) => self.state.pattern = pattern,
+            Message::Scene(scene) => self.state.scene = scene,
             Message::Fitted(model) => {
                 self.state.model = model;
                 self.input(Input::Face(model.make()));

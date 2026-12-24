@@ -25,6 +25,8 @@ pub enum Model {
     DehP7600mp,
     #[serde(rename = "DFX888")]
     Dfx888,
+    #[serde(rename = "CQ-DF801U")]
+    CqDf801u,
     #[serde(rename = "none")]
     None,
 }
@@ -34,7 +36,7 @@ impl Model {
     pub fn make(self) -> Option<&'static str> {
         match self {
             Self::Deh09bt | Self::DehP7600mp => Some("PIONEER"),
-            Self::Dfx888 => Some("PANASONIC"),
+            Self::Dfx888 | Self::CqDf801u => Some("PANASONIC"),
             Self::None => None,
         }
     }
@@ -76,6 +78,8 @@ pub struct State {
     pub clip: Option<String>,
     /// How the silver faceplate shows the spectrum.
     pub pattern: u8,
+    /// What the chrome faceplate shows behind the text.
+    pub scene: u8,
     /// Window width in logical pixels.
     pub width: Option<f32>,
     /// The same, for the dashboard.

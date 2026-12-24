@@ -41,6 +41,7 @@ The results are in the repository, so this is only needed to change them.
 | `art/dash.py` | `ui/dash`, `ui/red/off.png`, `ui/red/thumb.png` | fontTools, rsvg-convert, ImageMagick |
 | `art/blue.py` | `ui/blue`, from a photograph | rsvg-convert, NumPy, Pillow |
 | `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
+| `art/chrome.py` | `ui/chrome`, `assets/scenes` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
 ## The blue radio's display
 
@@ -55,3 +56,11 @@ The faceplate (`art/silver_face.py`) is a drawing traced over photographs of a
 real one. The display (`art/silver_display.py`) is drawn as outlines measured on the photographs. Eight band-pass filters
 between 60 Hz and 14 kHz listen to the music before the volume and the
 equaliser, and move the bars.
+
+## The chrome radio
+
+The faceplate (`art/chrome_face.py`) is a drawing, too, traced over the studio
+photograph of a CQ-DF801U. What it shares with the silver one is in
+`art/faceplate.py`. The display (`src/ui/chrome.rs`) has the original's 240x64
+dots; the city is modelled on the one in that photograph, and the sea and the
+mountains are our own.

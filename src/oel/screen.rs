@@ -14,7 +14,7 @@ const PAUSE: Duration = Duration::from_millis(1500);
 /// Dots a long line moves per second.
 const SPEED: f32 = 48.0;
 /// Space between the end of a moving line and its return.
-const GAP: usize = 36;
+pub const GAP: usize = 36;
 
 const CYAN: Rgb = [70, 205, 245];
 const WHITE: Rgb = [205, 243, 255];
@@ -118,6 +118,13 @@ pub fn marquee_time(line: &str, w: usize, size: usize) -> Duration {
     if long <= w + size { PAUSE * 2 } else { PAUSE * 2 + Duration::from_secs_f32((long + GAP) as f32 / SPEED) }
 }
 
+/// How far a line `long` dots wide has moved. It rests at the start of every round.
+pub fn travelled(long: usize, age: Duration) -> i32 {
+    let round = (long + GAP) as f32 / SPEED;
+    let at = age.as_secs_f32() % (round + PAUSE.as_secs_f32());
+    ((at - PAUSE.as_secs_f32()).max(0.0) * SPEED) as i32
+}
+
 /// Text that moves if it does not fit.
 fn marquee(c: &mut Canvas, s: &str, area: Area, age: Duration, colour: Rgb, size: usize) {
     let long = s.chars().count() * (GLYPH + 1) * size;
@@ -125,10 +132,7 @@ fn marquee(c: &mut Canvas, s: &str, area: Area, age: Duration, colour: Rgb, size
         letters(c, s, area.x as i32, &area, colour, size);
         return;
     }
-    let round = (long + GAP) as f32 / SPEED;
-    // It rests at the start of every round.
-    let at = age.as_secs_f32() % (round + PAUSE.as_secs_f32());
-    let shift = ((at - PAUSE.as_secs_f32()).max(0.0) * SPEED) as i32;
+    let shift = travelled(long, age);
     letters(c, s, area.x as i32 - shift, &area, colour, size);
     letters(c, s, area.x as i32 - shift + (long + GAP) as i32, &area, colour, size);
 }

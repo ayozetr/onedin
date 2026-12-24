@@ -9,6 +9,7 @@ from fontTools.pens.transformPen import TransformPen
 HERE = Path(__file__).parent
 W, H = 1848, 560
 FONTS = {k: TTFont(HERE / "fonts" / f"LiberationSans-{f}.ttf") for k, f in (("r", "Regular"), ("b", "Bold"))}
+FONTS["s"] = TTFont(HERE / "fonts" / "LiberationSerif-BoldItalic.ttf")
 CAP = 1409 / 2048
 
 def text(s, x0, x1, y, cap, font="r", slant=0.0, track=0.0, turn=0.0):

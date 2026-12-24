@@ -12,7 +12,7 @@ const STEPS: usize = BARS[0].len();
 const HANG: Duration = Duration::from_millis(500);
 const DROP: Duration = Duration::from_millis(70);
 /// Music has less and less towards the treble; this evens the bars out.
-const TILT: [f32; BANDS] = [1.0, 1.1, 1.4, 1.8, 2.4, 3.4, 4.6, 6.0];
+pub(super) const TILT: [f32; BANDS] = [1.0, 1.1, 1.4, 1.8, 2.4, 3.4, 4.6, 6.0];
 
 /// The lit outlines, by colour.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

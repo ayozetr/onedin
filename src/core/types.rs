@@ -76,6 +76,12 @@ pub enum Button {
     Clock,
     /// Keys 1-6 where they always open playlists on Spotify.
     Key(u8),
+    // And those of the chrome one.
+    /// Menu and confirm; held, browse.
+    Menu,
+    Mute,
+    Brighter,
+    Dimmer,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -213,6 +219,8 @@ pub struct Display {
     pub volume: u8,
     /// The super bass curve is on.
     pub loud: bool,
+    /// Hour and minute.
+    pub clock: (u8, u8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -4,6 +4,7 @@ mod font;
 mod screen;
 
 pub use clip::{Clip, ClipError, clips};
-pub use screen::{Canvas, HEIGHT, Scene, WIDTH, draw, enlarge, marquee_time};
+pub use font::{GLYPH, glyph};
+pub use screen::{Canvas, GAP, HEIGHT, Scene, WIDTH, draw, enlarge, marquee_time, travelled};
 
 pub type Rgb = [u8; 3];

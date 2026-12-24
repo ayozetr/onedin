@@ -1,6 +1,6 @@
 use super::oel::Panel;
-use super::press::{HOLD, Press, blue_button, button_name, key_button, name_button, silver_button};
-use super::{Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands};
+use super::press::{HOLD, Press, blue_button, button_name, chrome_button, key_button, name_button, silver_button};
+use super::{Chrome, DOTS, Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands};
 use crate::audio::Engine;
 use crate::core::{Button, Command, Display, Input, Repeat, Source};
 use crate::disc;
@@ -33,13 +33,14 @@ const BEATS: u32 = 4;
 /// How long the last save may take before the window closes anyway.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The faceplates to choose from, in the order they are listed.
-const MODELS: [Model; 4] = [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::None];
+const MODELS: [Model; 5] = [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::CqDf801u, Model::None];
 
 /// Width over height.
 fn aspect(view: View, model: Model) -> f32 {
     match (view, model) {
         (View::Radio, Model::DehP7600mp) => 1848.0 / 594.0,
         (View::Radio, Model::Dfx888) => 1848.0 / 560.0,
+        (View::Radio, Model::CqDf801u) => 1848.0 / 562.0,
         (View::Radio, _) => 1400.0 / 431.0,
         (View::Dashboard, _) => 1400.0 / 1810.0,
     }
@@ -69,6 +70,10 @@ impl Shape {
 
     fn is_silver(&self) -> bool {
         self.model.get() == Model::Dfx888
+    }
+
+    fn is_chrome(&self) -> bool {
+        self.model.get() == Model::CqDf801u
     }
 
     fn width(&self) -> &Cell<Option<f32>> {
@@ -111,6 +116,7 @@ fn face_number(model: Model) -> i32 {
     match model {
         Model::DehP7600mp => 1,
         Model::Dfx888 => 2,
+        Model::CqDf801u => 3,
         Model::Deh09bt | Model::None => 0,
     }
 }
@@ -174,9 +180,11 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let panel = Rc::new(RefCell::new(Panel::new(stored.layout, stored.clip.as_deref())));
     let silver = Rc::new(RefCell::new(Silver::new(stored.pattern)));
-    let release = gestures(&app, &tx, &shown, &shape, &panel, &silver);
+    let chrome = Rc::new(RefCell::new(Chrome::new(stored.scene)));
+    let screens = Screens { panel, silver, chrome };
+    let release = gestures(&app, &tx, &shown, &shape, &screens);
     faces(&app, &tx, engine.clone(), &shape);
-    let _meter = meter(&app, engine, shown, shape.clone(), panel, silver);
+    let _meter = meter(&app, engine, shown, shape.clone(), screens);
     window_events(&app, &tx, shape, release);
     app.show()?;
     // Changing the view may close the window for a moment; that is not the end.
@@ -265,14 +273,21 @@ fn quit(tx: &Sender<Message>) {
     Timer::single_shot(PATIENCE, || drop(slint::quit_event_loop()));
 }
 
+/// The displays that are drawn here.
+#[derive(Clone)]
+struct Screens {
+    panel: Rc<RefCell<Panel>>,
+    silver: Rc<RefCell<Silver>>,
+    chrome: Rc<RefCell<Chrome>>,
+}
+
 /// Mouse and keyboard. Returns what to do when the window loses the keyboard.
 fn gestures(
     app: &App,
     tx: &Sender<Message>,
     shown: &Arc<Mutex<Option<Display>>>,
     shape: &Rc<Shape>,
-    panel: &Rc<RefCell<Panel>>,
-    silver: &Rc<RefCell<Silver>>,
+    Screens { panel, silver, chrome }: &Screens,
 ) -> impl Fn() + 'static {
     let press = Rc::new(RefCell::new(Press::default()));
     let dial = Rc::new(RefCell::new(Dial::default()));
@@ -295,10 +310,11 @@ fn gestures(
             let button = if shape.is_silver() { silver_button(key, presets) } else { key };
             press.borrow_mut().down(button);
             weak.unwrap().set_down(button_name(key).into());
-            let (press, send, shown, silver) = (press.clone(), send.clone(), shown.clone(), shape.is_silver());
+            let panasonic = shape.is_silver() || shape.is_chrome();
+            let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
             timer.start(TimerMode::SingleShot, HOLD, move || {
                 let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
-                let input = press.borrow_mut().held(presets, silver);
+                let input = press.borrow_mut().held(presets, panasonic);
                 if let Some(input) = input {
                     send(input);
                 }
@@ -339,12 +355,17 @@ fn gestures(
             }
         })
     };
-    // On the silver faceplate one key works on its display, too: another way to show the spectrum.
+    // The Panasonics have such a key, too: another way to show the spectrum, or another picture.
     let spectrum = {
-        let (silver, tx, shown) = (silver.clone(), tx.clone(), shown.clone());
+        let (silver, chrome, shape) = (silver.clone(), chrome.clone(), shape.clone());
+        let (tx, shown) = (tx.clone(), shown.clone());
         Rc::new(move |by: i8| {
             let on = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.on);
-            if on {
+            if on && shape.is_chrome() {
+                let mut chrome = chrome.borrow_mut();
+                chrome.step(by);
+                let _ = tx.send(Message::Scene(chrome.scene()));
+            } else if on {
                 let mut silver = silver.borrow_mut();
                 silver.step(by);
                 let _ = tx.send(Message::Pattern(silver.pattern()));
@@ -357,7 +378,7 @@ fn gestures(
         let (down, since, weak) = (down.clone(), since.clone(), app.as_weak());
         let (spectrum, rocker, send) = (spectrum.clone(), rocker.clone(), send.clone());
         app.on_key_down(move |name| {
-            if name == "clip" {
+            if name == "clip" || name == "scene" {
                 since.set(Some(Instant::now()));
                 weak.unwrap().set_down(name);
             } else if name == "pattern" {
@@ -381,13 +402,18 @@ fn gestures(
     }
     {
         let (up, since, weak, screen) = (up.clone(), since.clone(), app.as_weak(), screen.clone());
-        let rocker = rocker.clone();
+        let (rocker, spectrum, send) = (rocker.clone(), spectrum.clone(), send.clone());
         app.on_key_up(move |name| {
             rocker.stop();
             match since.take() {
                 Some(then) if name == "clip" => {
                     weak.unwrap().set_down("".into());
                     screen(if then.elapsed() >= HOLD { |p| p.layout = p.layout.next() } else { |p| p.step(1) });
+                }
+                // Held, it is the text that changes.
+                Some(then) if name == "scene" => {
+                    weak.unwrap().set_down("".into());
+                    if then.elapsed() >= HOLD { send(Input::Press(Button::Disp)) } else { spectrum(1) }
                 }
                 _ => up(),
             }
@@ -506,13 +532,14 @@ fn gestures(
                 }
                 return true;
             }
-            if shape.is_silver() && text.eq_ignore_ascii_case("c") {
+            if (shape.is_silver() || shape.is_chrome()) && text.eq_ignore_ascii_case("c") {
                 spectrum(if text.as_str() == "c" { 1 } else { -1 });
                 return true;
             }
             let button = match key_button(&text) {
-                Some(_) if (shape.is_blue() || shape.is_silver()) && text.as_str() == " " => Some(Button::Pause),
+                Some(_) if shape.model.get() != Model::Deh09bt && text.as_str() == " " => Some(Button::Pause),
                 Some(button) if shape.is_blue() => blue_button(button),
+                Some(button) if shape.is_chrome() => Some(chrome_button(button)),
                 button => button,
             };
             let Some(button) = button else { return false };
@@ -617,8 +644,7 @@ fn meter(
     engine: Arc<Engine>,
     shown: Arc<Mutex<Option<Display>>>,
     shape: Rc<Shape>,
-    panel: Rc<RefCell<Panel>>,
-    silver: Rc<RefCell<Silver>>,
+    Screens { panel, silver, chrome }: Screens,
 ) -> Timer {
     let (weak, timer) = (app.as_weak(), Timer::default());
     let meters = RefCell::new([Meter::default(), Meter::default()]);
@@ -635,6 +661,11 @@ fn meter(
         let mut meters = meters.borrow_mut();
         let levels = [0, 1].map(|i| meters[i].update(if live { peaks[i] } else { 0.0 }, passed.as_secs_f32()));
         let app = weak.unwrap();
+        // A dot's width in pixels, for a display that takes this share of the faceplate, and that 70 % of the dashboard.
+        let dot = |share: f32, dots: usize| {
+            let share = if app.get_dashboard() { share * 0.697 } else { share };
+            ((app.window().size().width as f32 * share / dots as f32).ceil() as usize).clamp(1, 6)
+        };
         if shape.is_blue() {
             waited.set(waited.get() + passed);
             if waited.get() < SLOW_FRAME {
@@ -642,11 +673,7 @@ fn meter(
             }
             let passed = waited.take();
             let Some(display) = display.filter(|_| app.get_fitted()) else { return };
-            let window = app.window().size();
-            // The display takes 36 % of the faceplate, and that 70 % of the dashboard.
-            let share = if app.get_dashboard() { 0.36 * 0.697 } else { 0.36 };
-            let size = ((window.width as f32 * share / WIDTH as f32).ceil() as usize).clamp(1, 6);
-            if let Some(picture) = panel.borrow_mut().picture(&display, levels, passed, size) {
+            if let Some(picture) = panel.borrow_mut().picture(&display, levels, passed, dot(0.36, WIDTH)) {
                 app.set_screen(picture);
             }
             return;
@@ -659,6 +686,20 @@ fn meter(
                 app.set_silver_bars(picture.bars.into());
                 app.set_silver_green(picture.green.into());
                 app.set_silver_white(picture.white.into());
+            }
+            return;
+        }
+        if shape.is_chrome() {
+            let mut chrome = chrome.borrow_mut();
+            chrome.hear(if live { bands } else { Default::default() }, passed);
+            waited.set(waited.get() + passed);
+            if waited.get() < SLOW_FRAME {
+                return;
+            }
+            let passed = waited.take();
+            let Some(display) = display.filter(|_| app.get_fitted()) else { return };
+            if let Some(picture) = chrome.picture(&display, passed, dot(0.503, DOTS.0)) {
+                app.set_dots(picture);
             }
             return;
         }
@@ -837,6 +878,64 @@ const SILVER_EN: (Rows, Rows) = (
     ],
 );
 
+const CHROME_ES: (Rows, Rows) = (
+    [
+        ("SOURCE  (S)", "Cambia de fuente. Mantener: apagar"),
+        ("VOL  (↑ ↓)", "Volumen; en los menús, moverse"),
+        ("TUNE/TRACK  (← →)", "Canción. Mantener: avanzar"),
+        ("MENU  (Intro)", "Menú y confirmar"),
+        ("MENU mantenido  (F)", "Buscar música (USB)"),
+        ("← en un menú  (Esc)", "Volver"),
+        ("BAND  (Espacio)", "Pausa"),
+        ("MUTE  (M)", "Silencio"),
+        ("OPEN  (J)", "Sacar el disco, o elegir la carpeta (E)"),
+        ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+        ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
+    ],
+    [
+        ("DISP  (C)", "Ciudad, mar, montañas, barras o texto"),
+        ("DISP mantenido  (D)", "Título, artista, álbum, tiempo, hora"),
+        ("DISC  ∧ ∨  (1 2)", "Carpeta siguiente y anterior (USB)"),
+        ("HDB", "Super graves (USB)"),
+        ("DIM", "Más y menos luz"),
+        ("5", "Aleatorio"),
+        ("6", "Repetir: todo, una, no"),
+        ("B", "Spotify: listas o funciones en 1-6"),
+        ("V", "Cambiar entre radio y salpicadero"),
+        ("R  (bandeja)", "Quitar o cambiar la radio"),
+        ("", ""),
+    ],
+);
+
+const CHROME_EN: (Rows, Rows) = (
+    [
+        ("SOURCE  (S)", "Next source. Hold: power off"),
+        ("VOL  (↑ ↓)", "Volume; in menus, move"),
+        ("TUNE/TRACK  (← →)", "Song. Hold: seek"),
+        ("MENU  (Enter)", "Menu and confirm"),
+        ("MENU, held  (F)", "Browse music (USB)"),
+        ("← in a menu  (Esc)", "Back"),
+        ("BAND  (Space)", "Pause"),
+        ("MUTE  (M)", "Mute"),
+        ("OPEN  (J)", "Eject the disc, or choose the folder (E)"),
+        ("Drag", "Move the window; edges: resize"),
+        ("P,  Ctrl+Q", "Power; quit"),
+    ],
+    [
+        ("DISP  (C)", "City, sea, mountains, bars or text"),
+        ("DISP, held  (D)", "Title, artist, album, time, clock"),
+        ("DISC  ∧ ∨  (1 2)", "Next and previous folder (USB)"),
+        ("HDB", "Super bass (USB)"),
+        ("DIM", "More and less light"),
+        ("5", "Shuffle"),
+        ("6", "Repeat: all, one, off"),
+        ("B", "Spotify: playlists or functions on 1-6"),
+        ("V", "Switch between radio and dashboard"),
+        ("R  (tray)", "Remove or change the radio"),
+        ("", ""),
+    ],
+);
+
 fn help(app: &App, model: Model) {
     let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -910,6 +1009,9 @@ fn help(app: &App, model: Model) {
     }
     if model == Model::Dfx888 {
         (left, right) = if spanish { SILVER_ES } else { SILVER_EN };
+    }
+    if model == Model::CqDf801u {
+        (left, right) = if spanish { CHROME_ES } else { CHROME_EN };
     }
     let rows = |rows: Rows| {
         let rows: Vec<HelpRow> =

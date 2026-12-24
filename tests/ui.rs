@@ -1,8 +1,8 @@
 use onedin::core::{Button, Display, Input, Radio, Saved};
 use onedin::state::Model;
 use onedin::ui::{
-    Dial, Meter, Picture, Pose, Press, Silver, Step, blue_button, fit, key_button, meter_commands, name_button,
-    silver_button, steps, text_commands,
+    Chrome, DOTS, Dial, Meter, Picture, Pose, Press, Silver, Step, blue_button, chrome_button, fit, key_button,
+    meter_commands, name_button, silver_button, steps, text_commands,
 };
 use std::time::Duration;
 
@@ -198,4 +198,34 @@ fn silver_patterns() {
     s.step(1);
     assert_eq!(s.pattern(), 0);
     assert_eq!(Silver::new(200).pattern(), 200 % Silver::PATTERNS, "a damaged setting still works");
+}
+
+#[test]
+fn chrome_keys_and_pictures() {
+    for n in ["menu", "mute", "brighter", "dimmer", "up", "down", "left", "right", "pause", "eqex", "src", "eject"] {
+        assert!(name_button(n).is_some(), "{n}");
+    }
+    let key = |text| key_button(text).map(chrome_button);
+    assert_eq!((key("m"), key("2"), key("s")), (Some(Button::Mute), Some(Button::Num(2)), Some(Button::Src)));
+    assert_eq!(chrome_button(Button::Dial), Button::Menu);
+
+    let mut radio = Radio::new(Saved::default());
+    radio.start();
+    let (mut chrome, ms) = (Chrome::new(0), Duration::from_millis);
+    let mut seen = vec![];
+    for scene in 0..Chrome::SCENES {
+        assert_eq!(chrome.scene(), scene);
+        let dots = chrome.dots(&radio.display(), ms(50));
+        assert_eq!(dots.len(), DOTS.0 * DOTS.1);
+        assert!(!seen.contains(&dots), "scene {scene} is like another");
+        seen.push(dots);
+        chrome.step(1);
+    }
+    assert_eq!(chrome.scene(), 0);
+    chrome.step(-2);
+    let still = chrome.dots(&radio.display(), ms(50));
+    chrome.hear([1.0; 8], ms(33));
+    assert_ne!(chrome.dots(&radio.display(), ms(0)), still, "the spectrum moves");
+    radio.handle(Input::Power);
+    assert!(chrome.dots(&radio.display(), ms(50)).iter().all(|d| *d == 0), "dark when off");
 }

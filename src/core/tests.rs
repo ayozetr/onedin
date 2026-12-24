@@ -507,3 +507,40 @@ fn an_audio_disc_has_no_folders_and_shares_the_volume() {
     r.handle(Input::Drive(Drive::Disc { playable: true, audio: false, inserted: true }));
     assert_eq!(r.handle(Press(Num(1))), vec![Command::FolderStep(-1)]);
 }
+
+#[test]
+fn mute_and_back() {
+    for s in [U, S] {
+        let mut r = radio(s);
+        event(&mut r, s, PlayerEvent::Volume(30));
+        assert_eq!(r.handle(Press(Mute)), vec![Command::SetVolume(0)]);
+        assert_eq!((text(&r).as_str(), r.display().volume), ("MUTE ON", 0));
+        assert_ne!(r.saved().volume, 0, "it does not start in silence next time");
+        assert_eq!(r.handle(Press(Mute)), vec![Command::SetVolume(30)]);
+        assert_eq!(text(&r), "MUTE OFF");
+        r.handle(Press(Mute));
+        assert_eq!(r.handle(Turn(2)), vec![Command::SetVolume(32)], "turning it brings it back");
+        assert_eq!(r.handle(Press(Mute)), vec![Command::SetVolume(0)]);
+    }
+    let mut r = Radio::new(Saved { volume: 0, ..Saved::default() });
+    r.start();
+    assert_eq!(r.handle(Press(Mute)), vec![], "there is nothing to go back to");
+}
+
+#[test]
+fn keys_of_the_chrome_faceplate() {
+    let mut r = radio(U);
+    let mut after = |b| {
+        r.handle(Press(b));
+        r.display().brightness
+    };
+    assert_eq!([Brighter, Dimmer, Dimmer, Dimmer, Brighter].map(&mut after), [3, 2, 1, 1, 2]);
+    assert_eq!(r.handle(Hold(Menu)), vec![Command::Browse(None)], "held, it browses");
+    r.handle(Press(Left));
+    r.handle(Press(Menu));
+    assert_eq!(text(&r), "EQ");
+    r.handle(Press(Down));
+    assert_eq!(text(&r), "BASS");
+    r.handle(Press(Menu));
+    assert_eq!(r.handle(Turn(1)), vec![Command::SetEq(Eq3 { bass: 1, mid: 0, treble: 0 })]);
+}

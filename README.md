@@ -2,11 +2,11 @@
 
 A music player for Linux that looks and works like a real car stereo.
 
-![The three radios, and one of them in the dashboard](docs/onedin.jpg)
+![The four radios, and one of them in the dashboard](docs/onedin.jpg)
 
 - Plays your own music and CDs, and controls Spotify.
-- Three radios: the red Pioneer DEH-09BT, the blue Pioneer DEH-P7600MP with its
-  original animations, and the silver Panasonic DFX888.
+- Four radios: the Pioneer DEH-09BT, the Pioneer DEH-P7600MP with its original
+  animations, the Panasonic DFX888 and the Panasonic CQ-DF801U.
 - See the radio alone, or in a car's dashboard where you can swap it.
 
 ## Use
@@ -33,6 +33,6 @@ fan project, not affiliated with either company.
 
 Inspired by [Carozerra](https://github.com/youxufkhan/carozerra), which worked
 out the format of the animations. Fonts: Michroma, Barlow Condensed, Open
-Sans and Liberation Sans (SIL OFL).
+Sans, Liberation Sans and Liberation Serif (SIL OFL).
 
 The code is [GPL-3.0-or-later](LICENSE).

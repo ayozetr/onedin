@@ -89,6 +89,8 @@ struct SourceState {
     shuffle: bool,
     repeat: Repeat,
     volume: u8,
+    /// The volume from before it was muted.
+    muted: Option<u8>,
     /// A condition that stays on screen until the source has a track again.
     status: Option<&'static str>,
 }
@@ -229,6 +231,7 @@ impl Radio {
             brightness: self.brightness,
             volume: if self.source == Source::Spotify { self.spotify.volume } else { self.usb.volume },
             loud: self.source != Source::Spotify && self.eq == PRESETS[PRESETS.len() - 1].1,
+            clock: self.clock,
         }
     }
 
@@ -236,7 +239,8 @@ impl Radio {
         Saved {
             power: self.on,
             source: self.source,
-            volume: self.usb.volume,
+            // Nobody wants to start in silence without knowing why.
+            volume: self.usb.muted.filter(|_| self.usb.volume == 0).unwrap_or(self.usb.volume),
             eq: self.eq,
             shuffle: self.usb.shuffle,
             repeat: self.usb.repeat,
@@ -402,6 +406,14 @@ impl Radio {
             Button::Key(n) => self.function(n),
             Button::Pause => vec![Command::PlayPause],
             Button::Func => self.function(5),
+            Button::Menu => self.confirm(),
+            Button::Mute => self.mute(),
+            Button::Brighter | Button::Dimmer => {
+                let up = button == Button::Brighter;
+                self.brightness = if up { (self.brightness + 1).min(3) } else { (self.brightness - 1).max(1) };
+                self.show(&format!("DIMMER {}", self.brightness));
+                vec![]
+            }
             Button::Clock => {
                 self.show(&format!("{:02}:{:02}", self.clock.0, self.clock.1));
                 vec![]
@@ -538,6 +550,7 @@ impl Radio {
             Button::Key(n) => self.function(n),
             Button::Func => self.function(6),
             Button::Enter if matches!(self.mode, Mode::Normal) => self.confirm(),
+            Button::Menu if matches!(self.mode, Mode::Normal) => self.press(Button::Search),
             _ => vec![],
         }
     }
@@ -545,9 +558,10 @@ impl Radio {
     fn turn(&mut self, steps: i32) -> Vec<Command> {
         match &mut self.mode {
             Mode::Normal => {
-                let source = if self.source == Source::Spotify { Source::Spotify } else { Source::Usb };
-                let state = self.state_mut(source);
-                let volume = (i32::from(state.volume) + steps).clamp(0, i32::from(MAX_VOLUME)) as u8;
+                let state = self.speaker();
+                // Turning it brings a muted radio back.
+                let now = state.muted.take().filter(|_| state.volume == 0).unwrap_or(state.volume);
+                let volume = (i32::from(now) + steps).clamp(0, i32::from(MAX_VOLUME)) as u8;
                 let changed = volume != state.volume;
                 state.volume = volume;
                 self.show(&format!("VOL {volume}"));
@@ -583,6 +597,26 @@ impl Radio {
                 vec![]
             }
         }
+    }
+
+    /// Whose volume it is: the disc shares the USB's.
+    fn speaker(&mut self) -> &mut SourceState {
+        self.state_mut(if self.source == Source::Spotify { Source::Spotify } else { Source::Usb })
+    }
+
+    fn mute(&mut self) -> Vec<Command> {
+        let state = self.speaker();
+        let volume = match state.muted.take() {
+            Some(before) if state.volume == 0 => before,
+            _ if state.volume == 0 => return self.turn(0),
+            _ => {
+                state.muted = Some(state.volume);
+                0
+            }
+        };
+        state.volume = volume;
+        self.show(if volume == 0 { "MUTE ON" } else { "MUTE OFF" });
+        vec![Command::SetVolume(volume)]
     }
 
     /// The dial was pressed.

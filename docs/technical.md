@@ -43,6 +43,7 @@ The results are in the repository, so this is only needed to change them.
 | `art/silver.py` | `ui/silver`, `ui/silver_marks.slint`, `src/ui/silver_shapes.rs` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 | `art/chrome.py` | `ui/chrome`, `assets/scenes` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 | `art/philips.py` | `ui/philips` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
+| `art/sony.py` | `ui/sony` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 | `art/disc.py` | `ui/disc` | fontTools, rsvg-convert, NumPy, SciPy, Pillow |
 
 ## Day and night

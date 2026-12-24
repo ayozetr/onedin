@@ -2,7 +2,7 @@ use onedin::core::{Button, Display, Input, Radio, Saved, Source};
 use onedin::state::Model;
 use onedin::ui::{
     Chrome, DOTS, Dial, Meter, Picture, Pose, Press, Silver, Step, blue_button, chrome_button, fit, key_button,
-    meter_commands, name_button, philips_button, silver_button, steps, text_commands,
+    meter_commands, name_button, philips_button, silver_button, sony_button, steps, text_commands, wide_text_commands,
 };
 use std::time::Duration;
 
@@ -237,4 +237,24 @@ fn cassette_keys() {
     assert_eq!(philips_button(Button::Dial), Button::Enter);
     let bands = ["usb", "spotify", "cd"].map(name_button);
     assert_eq!(bands, [Source::Usb, Source::Spotify, Source::Cd].map(|s| Some(Button::Go(s))));
+}
+
+#[test]
+fn sony_keys_do_what_is_printed_on_them() {
+    let keys = |presets| [1, 2, 3, 4, 5, 6].map(|n| sony_button(Button::Num(n), presets));
+    assert_eq!(keys(false)[2..], [Button::Num(6), Button::Num(5), Button::Num(3), Button::Pause]);
+    assert_eq!(keys(true), [1, 2, 3, 4, 5, 6].map(Button::Num));
+}
+
+#[test]
+fn the_sony_has_the_same_segments_further_apart() {
+    let ((lit, unlit), (wide_lit, wide_unlit)) = (text_commands("8A-"), wide_text_commands("8A-"));
+    let count = |s: &str| s.matches('M').count();
+    assert_eq!((count(&lit), count(&unlit)), (count(&wide_lit), count(&wide_unlit)));
+    let right = |s: &str| {
+        let numbers = s.split(|c: char| c.is_ascii_uppercase()).filter_map(|p| p.split_once(' '));
+        numbers.map(|(x, _)| x.parse::<f32>().unwrap()).fold(0.0, f32::max)
+    };
+    // The last character ends inside the window.
+    assert!((1240.0..1330.0).contains(&right(&wide_unlit)), "{}", right(&wide_unlit));
 }

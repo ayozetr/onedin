@@ -2,6 +2,7 @@ import { BlueFace } from "blue.slint";
 import { SilverFace } from "silver.slint";
 import { ChromeFace } from "chrome.slint";
 import { PhilipsFace } from "philips.slint";
+import { SonyFace } from "sony.slint";
 import { DiscChange } from "disc.slint";
 import { RedKeys } from "red_keys.slint";
 import { Shade } from "shade.slint";
@@ -22,14 +23,14 @@ export component App inherits Window {
 
     /// The radio in the dashboard, or the radio alone.
     in property <bool> dashboard;
-    /// The faceplate: 0 the red one, 1 the blue one, 2 the silver one, 3 the chrome one, 4 the cassette one.
+    /// The faceplate: 0 the red one, 1 the blue one, 2 the silver one, 3 the chrome one, 4 the cassette one, 5 the Sony.
     in property <int> model;
     /// Which one is being carried.
     in property <int> loose-model;
     in property <image> screen;
     /// The chrome one's display.
     in property <image> dots;
-    property <float> face-shape: root.model == 1 ? 594 / 1848 : root.model == 2 ? 560 / 1848 : root.model >= 3 ? 562 / 1848 : 431 / 1400;
+    property <float> face-shape: root.model == 1 ? 594 / 1848 : root.model == 2 ? 560 / 1848 : root.model == 5 ? 570 / 1848 : root.model >= 3 ? 562 / 1848 : 431 / 1400;
     /// A faceplate sits in the slot.
     in property <bool> fitted: true;
     /// A faceplate is being carried to or from the slot.
@@ -61,6 +62,9 @@ export component App inherits Window {
     in property <float> light;
     in property <string> lit-segments;
     in property <string> unlit-segments;
+    // The same on the Sony, whose characters are wider.
+    in property <string> wide-lit;
+    in property <string> wide-unlit;
     in property <string> lit-meter;
     in property <string> unlit-meter;
     in property <string> badge;
@@ -69,6 +73,8 @@ export component App inherits Window {
     in property <string> silver-green;
     in property <string> silver-white;
     in property <bool> loud;
+    /// An equaliser curve is on.
+    in property <bool> eq;
     in property <bool> mute;
     in property <bool> disc;
     /// A disc is in the drive, and how long its next way in or out takes.
@@ -128,7 +134,7 @@ export component App inherits Window {
             width: 1400 * root.v; height: 1810 * root.v; x: 0; y: 0;
             v: root.v; empty: !root.fitted; busy: root.changing; hint: root.change-hint;
             dusk: root.dusk; hour-hint: root.night ? root.day-hint : root.night-hint;
-            glow: root.model == 0 ? #ff2a20 : root.model == 4 ? #ff8a30 : #3d8dff; glow-light: root.fitted ? root.light : 0;
+            glow: root.model == 0 || root.model == 5 ? #ff2a20 : root.model == 4 ? #ff8a30 : #3d8dff; glow-light: root.fitted ? root.light : 0;
             turn-hour => { root.turn-hour(); }
             pick => { root.pick(); }
         }
@@ -288,10 +294,26 @@ export component App inherits Window {
             slide(i, gain) => { root.slide(i, gain); }
         }
 
+        if root.fitted && root.model == 5: SonyFace {
+            x: root.dashboard ? 212 * root.v : 0;
+            y: root.dashboard ? 1070 * root.v : 0;
+            u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 570);
+            light: root.light; gloom: root.gloom; down: root.down;
+            lit-segments: root.wide-lit; unlit-segments: root.wide-unlit;
+            disc: root.disc; eq: root.eq; repeat: root.repeat; repeat-one: root.repeat-one; shuffle: root.shuffle;
+            dial-angle: root.dial-angle;
+            key-down(k) => { root.key-down(k); }
+            key-up(k) => { root.key-up(k); }
+            wheel(d) => { root.wheel(d); }
+            dial-down(x, y) => { root.dial-down(x, y); }
+            dial-moved(x, y) => { root.dial-moved(x, y); }
+            dial-up => { root.dial-up(); }
+        }
+
         // The cassette radio changes its tape instead.
         if root.fitted && root.model != 4 && root.disc-way > 0 && root.disc-way < 1: DiscChange {
             x: !root.dashboard ? 0 : (root.model == 0 ? 220 : 212) * root.v;
-            y: !root.dashboard ? 0 : (root.model == 1 ? 1063 : 1072) * root.v;
+            y: !root.dashboard ? 0 : (root.model == 1 ? 1063 : root.model == 5 ? 1070 : 1072) * root.v;
             width: 0; height: 0;
             u: root.model == 0 ? root.u : root.dashboard ? 976 / 1848 * root.v : root.width / 1848;
             model: root.model; way: root.disc-way; gloom: root.gloom;

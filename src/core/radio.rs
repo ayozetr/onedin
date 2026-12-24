@@ -262,6 +262,7 @@ impl Radio {
             brightness: self.brightness,
             volume: if self.source == Source::Spotify { self.spotify.volume } else { self.usb.volume },
             loud: self.source != Source::Spotify && self.eq == PRESETS[PRESETS.len() - 1].1,
+            eq: self.source != Source::Spotify && self.eq != Eq3::default(),
             clock: self.clock,
             graphic: self.graphic,
             tape: match self.source {

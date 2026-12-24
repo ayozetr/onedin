@@ -11,7 +11,10 @@ W, H = 1848, 560
 FONTS = {k: TTFont(HERE / "fonts" / f"LiberationSans-{f}.ttf") for k, f in (("r", "Regular"), ("b", "Bold"))}
 FONTS["s"] = TTFont(HERE / "fonts" / "LiberationSerif-BoldItalic.ttf")
 FONTS["o"] = TTFont(HERE / "fonts" / "LibertinusSans-Regular.ttf")
-CAP = {"o": FONTS["o"]["OS/2"].sCapHeight / FONTS["o"]["head"].unitsPerEm}
+FONTS["c"] = TTFont(HERE / "fonts" / "BarlowCondensed-Medium.ttf")
+FONTS["w"] = TTFont(HERE / "fonts" / "Michroma-Regular.ttf")
+FONTS["y"] = TTFont(HERE / "fonts" / "DejaVuSerif-Bold-subset.ttf")
+CAP = {"o": FONTS["o"]["OS/2"].sCapHeight / FONTS["o"]["head"].unitsPerEm, "c": .7, "w": FONTS["w"]["OS/2"].sCapHeight / FONTS["w"]["head"].unitsPerEm, "y": .729}
 
 def text(s, x0, x1, y, cap, font="r", slant=0.0, track=0.0, turn=0.0):
     """The outline of a text that fills x0 to x1 exactly, `cap` tall, standing on y; `turn` in degrees about its middle."""

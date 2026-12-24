@@ -9,6 +9,15 @@ const FALL: f32 = 1.6;
 
 /// Outlines of the lit and the unlit segments for a line of text.
 pub fn text_commands(text: &str) -> (String, String) {
+    outlines(text, |cell, segment, out| shift(segment, LEFT + cell * PITCH, TOP, out))
+}
+
+/// The same for the Sony, whose characters are wider and further apart.
+pub fn wide_text_commands(text: &str) -> (String, String) {
+    outlines(text, |cell, segment, out| place(segment, (589.5 + cell * 56.2, 278.3), (1.3, 1.19), out))
+}
+
+fn outlines(text: &str, draw: impl Fn(f32, &str, &mut String)) -> (String, String) {
     let (mut lit, mut unlit) = (String::new(), String::new());
     let mut chars = text.chars();
     for cell in 0..LCD_WIDTH {
@@ -16,7 +25,7 @@ pub fn text_commands(text: &str) -> (String, String) {
         let on = CHARACTERS.iter().find(|(known, _)| *known == c).map_or(0, |(_, bits)| *bits);
         for (i, segment) in SEGMENTS.iter().enumerate() {
             let out = if on >> i & 1 == 1 { &mut lit } else { &mut unlit };
-            shift(segment, LEFT + cell as f32 * PITCH, TOP, out);
+            draw(cell as f32, segment, out);
         }
     }
     (lit, unlit)
@@ -38,11 +47,16 @@ pub fn meter_commands(level: f32) -> (String, String) {
 
 /// Moves an outline made only of absolute `M`, `L` and `Z`.
 pub(super) fn shift(path: &str, dx: f32, dy: f32, out: &mut String) {
+    place(path, (dx, dy), (1.0, 1.0), out);
+}
+
+/// Stretches such an outline, too.
+fn place(path: &str, (dx, dy): (f32, f32), (kx, ky): (f32, f32), out: &mut String) {
     for part in path.split_inclusive(|c: char| c.is_ascii_uppercase()) {
         let (numbers, letter) = part.split_at(part.len() - 1);
         if let Some((x, y)) = numbers.split_once(' ') {
             let at = |v: &str| v.parse::<f32>().expect("generated numbers");
-            write!(out, "{:.2} {:.2}", at(x) + dx, at(y) + dy).expect("writing to a string");
+            write!(out, "{:.2} {:.2}", at(x) * kx + dx, at(y) * ky + dy).expect("writing to a string");
         }
         out.push_str(letter);
     }

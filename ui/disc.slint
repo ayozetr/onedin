@@ -1,7 +1,7 @@
 import { Shade } from "shade.slint";
 
 /// A disc going in, or coming out: the faceplate folds down, the disc passes through the slot behind it, and
-/// the faceplate closes again. The red radio has the slot in its face. It lies over the radio.
+/// the faceplate closes again. The red radio has the slot in its face, and so has the Sony. It lies over the radio.
 export component DiscChange inherits Rectangle {
     /// One unit of the faceplate's own grid.
     in property <length> u;
@@ -15,7 +15,7 @@ export component DiscChange inherits Rectangle {
     }
     pure function smooth(t: float) -> float { return t * t * (3 - 2 * t); }
 
-    property <bool> folds: root.model != 0;
+    property <bool> folds: root.model != 0 && root.model != 5;
     property <float> open: root.smooth(min(root.part(0, 0.17), 1 - root.part(0.83, 1)));
     // From the hand to the slot, and through it.
     property <float> near: root.smooth(root.part(0.17, 0.36));
@@ -49,9 +49,9 @@ export component DiscChange inherits Rectangle {
     }
 
     // Nothing of the disc shows above the slot.
-    property <float> slot-y: root.folds ? root.hole-y + 113 * root.hole-h / 482 : 86;
-    property <float> centre: root.folds ? 924 : 660;
-    property <float> wide: root.folds ? 1218 : 923;
+    property <float> slot-y: root.folds ? root.hole-y + 113 * root.hole-h / 482 : root.model == 5 ? 126 : 86;
+    property <float> centre: root.model != 0 ? 924 : 660;
+    property <float> wide: root.model != 0 ? 1218 : 923;
     property <float> deep: root.wide * 376 / 1218;
     property <float> zoom: 1.22 - 0.22 * root.near;
     Rectangle {

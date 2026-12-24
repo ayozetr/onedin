@@ -249,6 +249,8 @@ pub struct Display {
     pub volume: u8,
     /// The super bass curve is on.
     pub loud: bool,
+    /// Any curve is on.
+    pub eq: bool,
     /// Hour and minute.
     pub clock: (u8, u8),
     pub graphic: Graphic,

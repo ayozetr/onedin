@@ -1,0 +1,99 @@
+// The Sony CDX-G1200U, drawn by art/sony.py. `u` is one unit of its 1848x570 grid.
+import { Pressed } from "pressed.slint";
+import { Shade } from "shade.slint";
+
+component Mark inherits Image {
+    in property <length> u;
+    in property <float> cx;
+    in property <float> cy;
+    in property <bool> on;
+    x: (root.cx - 22.5) * root.u; y: (root.cy - 14.5) * root.u; width: 45 * root.u; height: 30.6 * root.u;
+    opacity: root.on ? 1 : 0.035;
+}
+
+export component SonyFace inherits Rectangle {
+    in property <length> u;
+    in property <float> light;
+    in property <float> gloom;
+    in property <string> down;
+    in property <string> lit-segments;
+    in property <string> unlit-segments;
+    in property <bool> disc;
+    in property <bool> eq;
+    in property <bool> repeat;
+    in property <bool> repeat-one;
+    in property <bool> shuffle;
+    in property <angle> dial-angle;
+    callback key-down(string);
+    callback key-up(string);
+    callback wheel(float);
+    callback dial-down(float, float);
+    callback dial-moved(float, float);
+    callback dial-up();
+
+    property <bool> fine: root.width / 1phx > 1000;
+    width: 1848 * root.u; height: 570 * root.u;
+    Image { width: 100%; height: 100%; source: root.fine ? @image-url("sony/off.png") : @image-url("sony/off-small.png"); }
+    Shade { gloom: root.gloom; width: 100%; height: 100%; source: root.fine ? @image-url("sony/off.png") : @image-url("sony/off-small.png"); }
+    WindowMoveArea {
+        width: 100%; height: 100%;
+        TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }
+    }
+    Path { viewbox-width: 1848; viewbox-height: 570; width: 100%; height: 100%; fill: #f3f0fa; opacity: 0.022; commands: root.unlit-segments; }
+    Rectangle {
+        width: 100%; height: 100%;
+        opacity: root.light;
+        animate opacity { duration: 350ms; }
+        Image { width: 100%; height: 100%; source: root.fine ? @image-url("sony/lit.png") : @image-url("sony/lit-small.png"); }
+        // A wide faint stroke stands in for the glow around lit segments.
+        Path { viewbox-width: 1848; viewbox-height: 570; width: 100%; height: 100%; stroke: #e9e4ff1c; stroke-width: 6 * root.u; commands: root.lit-segments; }
+        Path { viewbox-width: 1848; viewbox-height: 570; width: 100%; height: 100%; fill: #f7f4fb; commands: root.lit-segments; }
+        Mark { u: root.u; cx: 556; cy: 285; on: !root.disc; source: @image-url("sony/note.png"); }
+        Mark { u: root.u; cx: 635; cy: 256; on: root.eq; source: @image-url("sony/eq.png"); }
+        Mark { u: root.u; cx: 780; cy: 256; on: root.repeat; source: @image-url("sony/loop.png"); }
+        Mark { u: root.u; cx: 1245; cy: 256; on: root.disc; source: @image-url("sony/cd.png"); }
+        if root.repeat-one: Text { x: 800 * root.u; y: 242 * root.u; text: "1"; color: #f7f4fb; font-size: 20 * root.u; font-weight: 800; }
+        if root.shuffle: Text { x: 880 * root.u; y: 242 * root.u; text: "SHUF"; color: #f7f4fb; font-size: 22 * root.u; font-weight: 700; }
+    }
+
+    for spot in [
+        { id: "release", x: 108, y: 88, w: 42, h: 44 }, { id: "src", x: 160, y: 60, w: 160, h: 122 },
+        { id: "search", x: 98, y: 238, w: 126, h: 96 }, { id: "eq", x: 124, y: 384, w: 44, h: 34 }, { id: "back", x: 172, y: 378, w: 120, h: 130 },
+        { id: "n1", x: 500, y: 414, w: 106, h: 70 }, { id: "n2", x: 606, y: 414, w: 107, h: 70 }, { id: "n3", x: 713, y: 414, w: 108, h: 70 },
+        { id: "n4", x: 1024, y: 414, w: 104, h: 70 }, { id: "n5", x: 1128, y: 414, w: 108, h: 70 }, { id: "n6", x: 1236, y: 414, w: 112, h: 70 },
+        { id: "eqex", x: 816, y: 414, w: 217, h: 48 },
+        { id: "next", x: 1384, y: 60, w: 310, h: 172 }, { id: "prev", x: 1384, y: 336, w: 310, h: 172 },
+        { id: "spotify", x: 1417, y: 407, w: 90, h: 90 }, { id: "usb", x: 1488, y: 236, w: 252, h: 100 },
+        { id: "eject", x: 1704, y: 92, w: 42, h: 40 }, { id: "disp", x: 1662, y: 362, w: 74, h: 54 },
+    ] : Pressed {
+        u: root.u; light: root.light; tall: 570; id: spot.id;
+        picture: root.fine ? @image-url("sony/hot.png") : @image-url("sony/hot-small.png");
+        down: root.down == spot.id;
+        px: spot.x; py: spot.y; pw: spot.w; ph: spot.h;
+        pressed => { root.key-down(spot.id); }
+        released => { root.key-up(spot.id); }
+    }
+
+    Image {
+        x: 211 * root.u; y: 174 * root.u; width: 240 * root.u; height: 240 * root.u;
+        source: @image-url("sony/knob.png");
+        transform-rotation: root.dial-angle;
+        animate transform-rotation { duration: 70ms; }
+    }
+    // Round, so it need not turn.
+    Shade { x: 211 * root.u; y: 174 * root.u; width: 240 * root.u; height: 240 * root.u; source: @image-url("sony/knob.png"); gloom: root.gloom; }
+    TouchArea {
+        x: 206 * root.u; y: 169 * root.u; width: 250 * root.u; height: 250 * root.u;
+        mouse-cursor: grab;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) {
+                    root.dial-down((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u);
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.dial-up(); }
+            }
+        }
+        moved => { root.dial-moved((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u); }
+        scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+    }
+}

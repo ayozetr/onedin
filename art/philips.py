@@ -1,28 +1,16 @@
 #!/usr/bin/env python3
 """Makes the cassette radio (Philips DC480): its unlit face, its lights, its keys pressed, the parts that move,
 and the tape. Units: a 1848x562 grid; the shapes are in philips_face.py."""
-import io, subprocess
 from pathlib import Path
-import numpy as np
-from PIL import Image
 from scipy.ndimage import gaussian_filter
 import philips_face as f
 from faceplate import Plate, over, step
 
 OUT = Path(__file__).parent.parent / "ui" / "philips"
 
-def part(name, body, box):
-    """One part on its own, twice as large as on the grid."""
-    x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {w} {h}" width="{6 * w}" height="{6 * h}"><defs>{f.DEFS}</defs>{body}</svg>'
-    png = subprocess.run(["rsvg-convert", "--unlimited"], input=svg.encode(), capture_output=True, check=True).stdout
-    a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBa").resize((2 * w, 2 * h), Image.BOX), float).copy()
-    a[..., :3] = a[..., :3] * 255 / np.maximum(a[..., 3:], 1)
-    Image.fromarray(a.round().clip(0, 255).astype("uint8"), "RGBA").save(OUT / f"{name}.png", optimize=True)
-
 def main():
     plate = Plate(OUT, f.H, f.DEFS)
-    drawn, save = plate.drawn, plate.save
+    drawn, save, part = plate.drawn, plate.save, plate.part
     edge = drawn(f.rect(0, 0, f.W, f.H, 13))
     unlit = drawn(f.face(), mode="RGBA")[..., :3]
     # The painted parts have a coarse grain; prints, glass and keys do not.

@@ -20,7 +20,7 @@ when it comes out the radio goes back to what it did before. Without a disc, CD
 says NO DISC, and the eject key opens the tray.
 
 The radio shows the disc going in or out: its faceplate folds down for it, on
-the red one it goes straight into the slot, and on the cassette one the tape
+the red one and the Sony it goes straight into the slot, and on the cassette one the tape
 changes.
 
 ## Red: DEH-09BT
@@ -127,3 +127,27 @@ needle on the dial shows how far the song is, and each source is another tape.
 
 The equaliser and LOUD do not work with Spotify. B gives 1-6 to playlists on
 Spotify. FAD and BAL are only for show.
+
+## Sony: CDX-G1200U
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| SRC | S | Next source | Power off |
+| Dial | ↑ ↓, Enter | Turn: volume. Press: menu, confirm | |
+| PTY, magnifier | F or / | Browse music (USB) | |
+| EQ | | Next equaliser curve | |
+| EXTRA BASS | | Super bass | |
+| Arrow, MODE | Esc or Backspace | Back | Dim the lights |
+| DSPL | D | Artist and title, title, artist, album, time, clock | |
+| ◀◀ ▶▶ | ← → | Previous, next | Seek |
+| Eject | J | Eject the disc; without one, choose the music folder | |
+| 1, 2 | 1, 2 | Previous, next folder (USB) | |
+| 3 | 3 | Repeat: all, one, off | |
+| 4 | 4 | Shuffle | |
+| 5 | 5 | Back to the start of the song | |
+| 6 | 6 or Space | Pause | |
+| USB cover | | Your music | |
+| AUX jack | | Spotify | |
+| Triangle, top left | R | Remove or change the radio | |
+
+B gives 1-6 to playlists on Spotify; held, they store the copied link.

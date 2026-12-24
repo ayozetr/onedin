@@ -1,8 +1,9 @@
 use super::oel::Panel;
 use super::press::{
     HOLD, Press, blue_button, button_name, chrome_button, key_button, name_button, philips_button, silver_button,
+    sony_button,
 };
-use super::{Chrome, DOTS, Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands};
+use super::{Chrome, DOTS, Dial, Meter, Pose, Silver, Step, meter_commands, steps, text_commands, wide_text_commands};
 use crate::audio::Engine;
 use crate::core::{Button, Command, Display, Input, Repeat, Source, Tape};
 use crate::disc;
@@ -40,8 +41,8 @@ const TAPE: Duration = Duration::from_millis(800);
 /// How long the last save may take before the window closes anyway.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// The faceplates to choose from, in the order they are listed.
-const MODELS: [Model; 6] =
-    [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::CqDf801u, Model::Dc480, Model::None];
+const MODELS: [Model; 7] =
+    [Model::Deh09bt, Model::DehP7600mp, Model::Dfx888, Model::CqDf801u, Model::Dc480, Model::CdxG1200u, Model::None];
 
 /// Width over height.
 fn aspect(view: View, model: Model) -> f32 {
@@ -49,6 +50,7 @@ fn aspect(view: View, model: Model) -> f32 {
         (View::Radio, Model::DehP7600mp) => 1848.0 / 594.0,
         (View::Radio, Model::Dfx888) => 1848.0 / 560.0,
         (View::Radio, Model::CqDf801u | Model::Dc480) => 1848.0 / 562.0,
+        (View::Radio, Model::CdxG1200u) => 1848.0 / 570.0,
         (View::Radio, _) => 1400.0 / 431.0,
         (View::Dashboard, _) => 1400.0 / 1810.0,
     }
@@ -86,6 +88,10 @@ impl Shape {
 
     fn is_philips(&self) -> bool {
         self.model.get() == Model::Dc480
+    }
+
+    fn is_sony(&self) -> bool {
+        self.model.get() == Model::CdxG1200u
     }
 
     fn width(&self) -> &Cell<Option<f32>> {
@@ -130,6 +136,7 @@ fn face_number(model: Model) -> i32 {
         Model::Dfx888 => 2,
         Model::CqDf801u => 3,
         Model::Dc480 => 4,
+        Model::CdxG1200u => 5,
         Model::Deh09bt | Model::None => 0,
     }
 }
@@ -268,6 +275,9 @@ fn show(app: &App, display: &Display) {
     let (lit, unlit) = text_commands(&display.text);
     app.set_lit_segments(lit.into());
     app.set_unlit_segments(unlit.into());
+    let (lit, unlit) = wide_text_commands(&display.text);
+    app.set_wide_lit(lit.into());
+    app.set_wide_unlit(unlit.into());
     app.set_light(match (display.on, display.brightness) {
         (false, _) => 0.0,
         (true, 1) => 0.38,
@@ -280,6 +290,7 @@ fn show(app: &App, display: &Display) {
     app.set_repeat_one(display.repeat == Repeat::One);
     app.set_playing(display.playing);
     app.set_loud(display.loud);
+    app.set_eq(display.eq);
     app.set_mute(display.volume == 0);
     app.set_disc(display.source == Source::Cd);
     if app.get_disc_in() != display.disc.is_some() {
@@ -371,10 +382,14 @@ fn gestures(
                 send(input);
             }
             let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
-            let button = if shape.is_silver() { silver_button(key, presets) } else { key };
+            let button = match () {
+                _ if shape.is_silver() => silver_button(key, presets),
+                _ if shape.is_sony() => sony_button(key, presets),
+                _ => key,
+            };
             press.borrow_mut().down(button);
             weak.unwrap().set_down(button_name(key).into());
-            let quiet = shape.is_silver() || shape.is_chrome() || shape.is_philips();
+            let quiet = shape.model.get() != Model::Deh09bt;
             let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
             timer.start(TimerMode::SingleShot, HOLD, move || {
                 let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
@@ -459,6 +474,8 @@ fn gestures(
                         send(Input::Turn(steps));
                     }
                 });
+            } else if name == "release" {
+                weak.unwrap().set_down(name);
             } else if let Some(button) = name_button(&name) {
                 down(button);
             }
@@ -478,6 +495,11 @@ fn gestures(
                 Some(then) if name == "scene" => {
                     weak.unwrap().set_down("".into());
                     if then.elapsed() >= HOLD { send(Input::Press(Button::Disp)) } else { spectrum(1) }
+                }
+                // The front comes off: another radio may go in.
+                _ if name == "release" => {
+                    up();
+                    weak.unwrap().invoke_typed("r".into(), false, false);
                 }
                 _ => up(),
             }
@@ -793,7 +815,7 @@ fn meter(
     timer.start(TimerMode::Repeated, FRAME, move || {
         let display = shown.lock().expect("no panics while holding it").clone();
         let live = display.as_ref().is_some_and(|d| d.on);
-        let meters_show = !shape.is_philips();
+        let meters_show = !shape.is_philips() && !shape.is_sony();
         engine.listen_to_spotify(live && meters_show && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
@@ -1138,6 +1160,64 @@ const PHILIPS_EN: (Rows, Rows) = (
     ],
 );
 
+const SONY_ES: (Rows, Rows) = (
+    [
+        ("SRC  (S)", "Cambia de fuente. Mantener: apagar"),
+        ("Rueda  (↑ ↓, Intro)", "Volumen. Pulsar: menú y confirmar"),
+        ("Lupa  (F)", "Buscar música (USB)"),
+        ("EQ", "Siguiente ecualización (no en Spotify)"),
+        ("EXTRA BASS", "Super graves (no en Spotify)"),
+        ("Flecha  (Esc)", "Volver. Mantener: atenuar la luz"),
+        ("DSPL  (D)", "Todo, título, artista, álbum, tiempo, hora"),
+        ("◀◀  ▶▶  (← →)", "Canción. Mantener: avanzar"),
+        ("Expulsar  (J)", "Sacar el disco, o elegir la carpeta (E)"),
+        ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+        ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
+    ],
+    [
+        ("1  2", "Carpeta anterior y siguiente (USB)"),
+        ("3", "Repetir: todo, una, no"),
+        ("4", "Aleatorio"),
+        ("5", "Volver al principio de la canción"),
+        ("6  (Espacio)", "Pausa"),
+        ("Tapa del USB", "Tu música"),
+        ("Entrada AUX", "Spotify"),
+        ("B", "Spotify: listas o funciones en 1-6"),
+        ("1-6 con listas", "Abrir una lista. Mantener: guardar"),
+        ("V,  N", "Radio o salpicadero; día o noche"),
+        ("Triángulo  (R)", "Quitar o cambiar la radio"),
+    ],
+);
+
+const SONY_EN: (Rows, Rows) = (
+    [
+        ("SRC  (S)", "Next source. Hold: power off"),
+        ("Dial  (↑ ↓, Enter)", "Volume. Press: menu and confirm"),
+        ("Magnifier  (F)", "Browse music (USB)"),
+        ("EQ", "Next equaliser curve (not Spotify)"),
+        ("EXTRA BASS", "Super bass (not Spotify)"),
+        ("Arrow  (Esc)", "Back. Hold: dim the lights"),
+        ("DSPL  (D)", "All, title, artist, album, time, clock"),
+        ("◀◀  ▶▶  (← →)", "Song. Hold: seek"),
+        ("Eject  (J)", "Eject the disc, or choose the folder (E)"),
+        ("Drag", "Move the window; edges: resize"),
+        ("P,  Ctrl+Q", "Power; quit"),
+    ],
+    [
+        ("1  2", "Previous and next folder (USB)"),
+        ("3", "Repeat: all, one, off"),
+        ("4", "Shuffle"),
+        ("5", "Back to the start of the song"),
+        ("6  (Space)", "Pause"),
+        ("USB cover", "Your music"),
+        ("AUX jack", "Spotify"),
+        ("B", "Spotify: playlists or functions on 1-6"),
+        ("1-6, playlists", "Open a playlist. Hold: store one"),
+        ("V,  N", "Radio or dashboard; day or night"),
+        ("Triangle  (R)", "Remove or change the radio"),
+    ],
+);
+
 fn help(app: &App, model: Model) {
     let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
@@ -1217,6 +1297,9 @@ fn help(app: &App, model: Model) {
     }
     if model == Model::Dc480 {
         (left, right) = if spanish { PHILIPS_ES } else { PHILIPS_EN };
+    }
+    if model == Model::CdxG1200u {
+        (left, right) = if spanish { SONY_ES } else { SONY_EN };
     }
     let rows = |rows: Rows| {
         let rows: Vec<HelpRow> =

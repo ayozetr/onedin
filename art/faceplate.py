@@ -31,6 +31,15 @@ class Plate:
             return gaussian_filter(a[..., 3], blur) / 255
         return np.dstack([a[..., :3] * 255 / np.maximum(a[..., 3:], 1), a[..., 3]])
 
+    def part(self, name, body, box):
+        """One part on its own, twice as large as on the grid."""
+        x0, y0, x1, y1 = box; w, h = x1 - x0, y1 - y0
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {w} {h}" width="{6 * w}" height="{6 * h}"><defs>{self.defs}</defs>{body}</svg>'
+        png = subprocess.run(["rsvg-convert", "--unlimited"], input=svg.encode(), capture_output=True, check=True).stdout
+        a = np.asarray(Image.open(io.BytesIO(png)).convert("RGBa").resize((2 * w, 2 * h), Image.BOX), float).copy()
+        a[..., :3] = a[..., :3] * 255 / np.maximum(a[..., 3:], 1)
+        Image.fromarray(a.round().clip(0, 255).astype("uint8"), "RGBA").save(self.out / f"{name}.png", optimize=True)
+
     def grid(self):
         return np.mgrid[0:self.h, 0:W]
 

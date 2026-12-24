@@ -119,6 +119,18 @@ pub fn silver_button(button: Button, presets: bool) -> Button {
     }
 }
 
+/// What the Sony's keys do; `presets` when 1-6 open playlists.
+pub fn sony_button(button: Button, presets: bool) -> Button {
+    match button {
+        // Its 1 goes back an album and its 2 forward, 3 repeats, 4 shuffles and 6 pauses.
+        Button::Num(3) if !presets => Button::Num(6),
+        Button::Num(4) if !presets => Button::Num(5),
+        Button::Num(5) if !presets => Button::Num(3),
+        Button::Num(6) if !presets => Button::Pause,
+        other => other,
+    }
+}
+
 /// The chrome faceplate's key for a button of the red one.
 pub fn chrome_button(button: Button) -> Button {
     match button {

@@ -1,0 +1,223 @@
+import { BlueFace } from "blue.slint";
+import { RedKeys } from "red_keys.slint";
+import { Dashboard, Loose, Picker } from "dashboard.slint";
+
+export struct HelpRow { key: string, does: string }
+
+export component App inherits Window {
+    title: "OneDIN";
+    icon: @image-url("../packaging/onedin.svg");
+    no-frame: true;
+    background: transparent;
+    resize-border-width: 7px;
+    preferred-width: 1000px;
+    preferred-height: 1000px * root.face-shape;
+    min-width: root.dashboard ? 420px : 480px;
+    min-height: root.dashboard ? 420px * 1810 / 1400 : 480px * root.face-shape;
+
+    /// The radio in the dashboard, or the radio alone.
+    in property <bool> dashboard;
+    /// The faceplate: 0 the red one, 1 the blue one.
+    in property <int> model;
+    /// Which one is being carried.
+    in property <int> loose-model;
+    in property <image> screen;
+    property <float> face-shape: root.model == 1 ? 594 / 1848 : 431 / 1400;
+    /// A faceplate sits in the slot.
+    in property <bool> fitted: true;
+    /// A faceplate is being carried to or from the slot.
+    in property <bool> loose;
+    /// Where it is, or where it is going: 0 out of sight, 1 in front of the slot, 2 in the slot.
+    in property <int> pose;
+    in property <duration> travel;
+    /// From choosing a radio until it is in.
+    in property <bool> changing;
+    in-out property <bool> picker;
+    in-out property <int> picked;
+    in property <string> no-radio;
+    in property <string> change-hint;
+    callback pick();
+    callback choose(int);
+
+    /// 0 is off, 1 full brightness.
+    in property <float> light;
+    in property <string> lit-segments;
+    in property <string> unlit-segments;
+    in property <string> lit-meter;
+    in property <string> unlit-meter;
+    in property <string> badge;
+    in property <bool> shuffle;
+    in property <bool> repeat;
+    in property <bool> repeat-one;
+    in property <bool> playing;
+    in property <string> down;
+    in property <angle> dial-angle;
+    in-out property <bool> help;
+    in property <string> help-title;
+    in property <string> help-foot;
+    in property <[HelpRow]> help-left;
+    in property <[HelpRow]> help-right;
+
+    callback key-down(string);
+    callback key-up(string);
+    callback typed(string, bool, bool) -> bool;
+    callback untyped(string);
+    /// Position relative to the dial's centre, in faceplate units.
+    callback dial-down(float, float);
+    callback dial-moved(float, float);
+    callback dial-up();
+    callback wheel(float);
+
+    // One unit of the dashboard's 1400x1810 grid.
+    property <length> v: min(root.width / 1400, root.height / 1810);
+    // The faceplate keeps its shape; `u` is the size of one of its 1400x431 units.
+    property <length> u: root.dashboard ? 960 / 1400 * root.v : min(root.width / 1400, root.height / 431);
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => { root.typed(e.text, e.repeat, e.modifiers.control) ? accept : reject }
+        key-released(e) => { root.untyped(e.text); accept }
+
+        if root.dashboard: Dashboard {
+            width: 1400 * root.v; height: 1810 * root.v; x: 0; y: 0;
+            v: root.v; empty: !root.fitted; busy: root.changing; hint: root.change-hint;
+            pick => { root.pick(); }
+        }
+
+        face := Rectangle {
+            x: root.dashboard ? 220 * root.v : 0;
+            y: root.dashboard ? 1072 * root.v : 0;
+            visible: root.fitted && root.model == 0;
+            width: 1400 * root.u;
+            height: 431 * root.u;
+
+            Image { x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/base.svg"); }
+            WindowMoveArea {
+                x: 0; y: 0; width: 100%; height: 100%;
+                TouchArea {
+                    scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+                }
+            }
+            Image { x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/lights-off.svg"); }
+            Image {
+                x: 0; y: 0; width: 100%; height: 100%; source: @image-url("red/lights.svg");
+                opacity: root.light;
+                animate opacity { duration: 350ms; }
+            }
+
+            // Dial
+            Image { x: 224 * root.u; y: 143 * root.u; width: 200 * root.u; height: 200 * root.u; source: @image-url("red/rim.svg"); }
+            Image {
+                x: 243 * root.u; y: 162 * root.u; width: 158 * root.u; height: 158 * root.u;
+                source: @image-url("red/disc.svg");
+                transform-rotation: root.dial-angle;
+                animate transform-rotation { duration: 70ms; }
+            }
+            dial := TouchArea {
+                x: 238 * root.u; y: 157 * root.u; width: 168 * root.u; height: 168 * root.u;
+                mouse-cursor: grab;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left) {
+                        if (e.kind == PointerEventKind.down) {
+                            root.dial-down((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u);
+                        }
+                        if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.dial-up(); }
+                    }
+                }
+                moved => { root.dial-moved((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u); }
+                scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+            }
+
+            RedKeys {
+                width: 100%; height: 100%;
+                u: root.u; light: root.light; down: root.down;
+                key-down(k) => { root.key-down(k); }
+                key-up(k) => { root.key-up(k); }
+            }
+
+            // Display. Outlines use faceplate units throughout.
+            lcd := Rectangle {
+                width: 100%; height: 100%;
+                Path { viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%; fill: #cfe0ff; opacity: 0.028; commands: root.unlit-segments; }
+                Path { viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%; fill: #cfe0ff; opacity: 0.028; commands: root.unlit-meter; }
+                Rectangle {
+                    width: 100%; height: 100%;
+                    opacity: root.light;
+                    // A wide faint stroke stands in for the glow around lit segments.
+                    Path { viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%; stroke: #dbe9ff18; stroke-width: 5 * root.u; commands: root.lit-segments; }
+                    Path { viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%; fill: #f7fbff; stroke: #dbe9ff40; stroke-width: 1.6 * root.u; commands: root.lit-segments; }
+                    Path { viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%; fill: #f7fbff; commands: root.lit-meter; }
+                    if root.badge != "": Rectangle {
+                        x: 958 * root.u; y: 181 * root.u; width: 82 * root.u; height: 13.5 * root.u;
+                        border-radius: 2 * root.u; background: #f7fbff;
+                        Text { text: root.badge; color: #050505; font-size: 11 * root.u; font-weight: 800; font-italic: true; letter-spacing: 0.8 * root.u; }
+                    }
+                }
+                Path {
+                    viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%;
+                    stroke: #f7fbff; stroke-width: 2.2 * root.u; opacity: root.repeat ? root.light : 0.05 * root.light;
+                    commands: "M1076 189.500V184.500H1093M1098 185.500V190.500H1081M1092 180.500L1099 184.500L1092 186.500M1082 194.500L1075 190.500L1082 188.500";
+                }
+                if root.repeat-one: Text {
+                    x: 1084.5 * root.u; y: 195.5 * root.u; text: "1"; color: #f7fbff; font-size: 11 * root.u; font-weight: 800; opacity: root.light;
+                }
+                Path {
+                    viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%;
+                    stroke: #f7fbff; stroke-width: 1.7 * root.u; opacity: root.shuffle ? root.light : 0.05 * root.light;
+                    commands: "M1105 182.500H1109L1120 192.500H1126M1105 192.500H1109L1120 182.500H1126M1123 179.500L1127 182.500L1123 185.500M1123 189.500L1127 192.500L1123 195.500";
+                }
+                Path {
+                    viewbox-width: 1400; viewbox-height: 431; width: 100%; height: 100%;
+                    fill: #f7fbff; opacity: root.light;
+                    commands: root.playing ? "M1116 232L1127 238.500L1116 245Z" : "M1115 232H1119V245H1115ZM1123 232H1127V245H1123Z";
+                }
+            }
+        }
+
+        if root.fitted && root.model == 1: BlueFace {
+            x: root.dashboard ? 212 * root.v : 0;
+            y: root.dashboard ? 1063 * root.v : 0;
+            u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 594);
+            light: root.light; down: root.down; screen: root.screen;
+            key-down(k) => { root.key-down(k); }
+            key-up(k) => { root.key-up(k); }
+            dial-down(x, y) => { root.dial-down(x, y); }
+            dial-moved(x, y) => { root.dial-moved(x, y); }
+            dial-up => { root.dial-up(); }
+            wheel(d) => { root.wheel(d); }
+        }
+
+        if root.dashboard: Loose {
+            model: root.loose-model;
+            v: root.v; shown: root.loose; pose: root.pose; travel: root.travel;
+        }
+
+        if root.dashboard && root.picker: Picker {
+            width: 100%; height: 100%;
+            v: root.v; no-radio: root.no-radio; picked <=> root.picked;
+            choose(i) => { root.choose(i); }
+            dismiss => { root.picker = false; }
+        }
+
+        if root.help: help-box := Rectangle {
+            property <length> u: root.width / 1400;
+            x: 0; y: root.dashboard ? 1000 * root.v : 0;
+            background: #080c10ee;
+            border-radius: 26 * help-box.u;
+            border-width: 1px;
+            border-color: #dc322880;
+            width: 1400 * help-box.u; height: 431 * help-box.u;
+            TouchArea { clicked => { root.help = false; } }
+            Text { x: 40 * help-box.u; y: 22 * help-box.u; text: root.help-title; color: #ff5a4a; font-size: 26 * help-box.u; font-weight: 700; }
+            for column[i] in [root.help-left, root.help-right]: Rectangle {
+                x: (40 + i * 680) * help-box.u; y: 70 * help-box.u; width: 650 * help-box.u; height: 320 * help-box.u;
+                for row[j] in column: Rectangle {
+                    y: j * 29 * help-box.u; height: 29 * help-box.u; width: 100%;
+                    Text { x: 0; text: row.key; color: #ff8a7a; font-size: 19 * help-box.u; font-weight: 700; }
+                    Text { x: 225 * help-box.u; text: row.does; color: #d6e2ea; font-size: 19 * help-box.u; }
+                }
+            }
+            Text { x: 40 * help-box.u; y: 394 * help-box.u; text: root.help-foot; color: #8ca2b0; font-size: 17 * help-box.u; }
+        }
+    }
+}

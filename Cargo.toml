@@ -1,0 +1,38 @@
+[package]
+name = "onedin"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A music player that works like a car stereo"
+publish = false
+
+[dependencies]
+deunicode = "1"
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "wav", "pcm", "adpcm", "ogg", "vorbis", "opt-simd"] }
+rubato = "5"
+cpal = { version = "0.18", features = ["pipewire"] }
+rtrb = "0.3"
+lofty = "0.26"
+notify = "9"
+toml = "1"
+zbus = "5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+rfd = "0.17"
+slint = { version = "1.19", features = ["unstable-winit-030"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Decoding and filtering are unusably slow without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true

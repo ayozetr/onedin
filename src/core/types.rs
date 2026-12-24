@@ -1,0 +1,208 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Characters on the LCD's main line.
+pub const LCD_WIDTH: usize = 12;
+pub const MAX_VOLUME: u8 = 62;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Source {
+    #[default]
+    Usb,
+    Spotify,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Src,
+    Dial,
+    Search,
+    Band,
+    Disp,
+    Back,
+    Eject,
+    Phone,
+    Prev,
+    Next,
+    Num(u8),
+    // Keys that only the blue faceplate has.
+    Pause,
+    Up,
+    Down,
+    Left,
+    Right,
+    /// Browse and confirm; held, the menu.
+    Enter,
+    Audio,
+    /// The next equaliser curve.
+    Eq,
+    SuperBass,
+    /// Shuffle; held, repeat.
+    Func,
+    Clock,
+    /// Keys 1-6 where they always open playlists on Spotify.
+    Key(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Repeat {
+    Off,
+    #[default]
+    All,
+    One,
+}
+
+/// Band gains in dB, each within -6..=6.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Eq3 {
+    pub bass: i8,
+    pub mid: i8,
+    pub treble: i8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Track {
+    pub path: Option<PathBuf>,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub number: Option<u32>,
+    pub disc: Option<u32>,
+    pub year: Option<u32>,
+    pub genre: String,
+    pub length: Duration,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EntryId {
+    Folders,
+    Artists,
+    Albums,
+    Songs,
+    Folder(PathBuf),
+    Artist(String),
+    Album(String),
+    Track(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub label: String,
+    pub id: EntryId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlayerEvent {
+    Track(Track),
+    Position(Duration),
+    Playing(bool),
+    Loading,
+    Modes { shuffle: bool, repeat: Repeat },
+    Volume(u8),
+    Skipped,
+    NoFiles,
+    NoSpotify,
+    NoLink,
+    Stored(u8),
+    Unsupported,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Input {
+    Press(Button),
+    Hold(Button),
+    HoldEnd(Button),
+    Turn(i32),
+    Tick(Duration),
+    Clock {
+        hour: u8,
+        minute: u8,
+    },
+    Player(Source, PlayerEvent),
+    Entries(Vec<Entry>),
+    /// On or off, from the keyboard.
+    Power,
+    /// The faceplate was put on or taken off.
+    Face(bool),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Command {
+    Activate(Source),
+    Deactivate(Source),
+    PlayPause,
+    Next,
+    Prev,
+    Restart,
+    /// Seconds, relative to the current position.
+    Seek(i32),
+    FolderStep(i32),
+    SetShuffle(bool),
+    SetRepeat(Repeat),
+    SetVolume(u8),
+    SetEq(Eq3),
+    Browse(Option<EntryId>),
+    Open(EntryId),
+    PlayPreset(u8),
+    StorePreset(u8),
+    PickFolder,
+    Quit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Display {
+    pub on: bool,
+    /// At most `LCD_WIDTH` characters.
+    pub text: String,
+    /// The whole line that `text` is a part of.
+    pub line: String,
+    /// The line answers a key: a message, a menu or a list.
+    pub busy: bool,
+    pub title: String,
+    pub artist: String,
+    pub number: Option<u32>,
+    /// Whole seconds.
+    pub elapsed: Duration,
+    pub length: Duration,
+    pub source: Source,
+    pub playing: bool,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    /// Keys 1-6 open stored playlists.
+    pub presets: bool,
+    /// 3 is brightest, 1 dimmest.
+    pub brightness: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Saved {
+    pub power: bool,
+    pub source: Source,
+    pub volume: u8,
+    pub eq: Eq3,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub brightness: u8,
+    pub track: Option<PathBuf>,
+    pub position_secs: u64,
+    pub folder: Option<PathBuf>,
+}
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            power: true,
+            source: Source::Usb,
+            volume: 40,
+            eq: Eq3::default(),
+            shuffle: false,
+            repeat: Repeat::All,
+            brightness: 3,
+            track: None,
+            position_secs: 0,
+            folder: None,
+        }
+    }
+}

@@ -1,0 +1,788 @@
+use super::oel::Panel;
+use super::press::{HOLD, Press, blue_button, button_name, key_button, name_button};
+use super::{Dial, Meter, Pose, Step, meter_commands, steps, text_commands};
+use crate::audio::Engine;
+use crate::core::{Button, Command, Display, Input, Repeat, Source};
+use crate::library::watch;
+use crate::oel::WIDTH;
+use crate::publish::{Publisher, Request};
+use crate::runtime::{Effect, Message, Runtime};
+use crate::state::{Model, View};
+use crate::{spotify, state};
+use chrono::Timelike;
+use slint::winit_030::{EventResult, WinitWindowAccessor, winit};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+slint::include_modules!();
+
+const TICK: Duration = Duration::from_millis(50);
+const FRAME: Duration = Duration::from_millis(33);
+/// The blue display's own pace, which is that of its clips.
+const SLOW_FRAME: Duration = Duration::from_millis(55);
+/// How long the last save may take before the window closes anyway.
+const PATIENCE: Duration = Duration::from_secs(2);
+/// The faceplates to choose from, in the order they are listed.
+const MODELS: [Model; 3] = [Model::Deh09bt, Model::DehP7600mp, Model::None];
+
+/// Width over height.
+fn aspect(view: View, model: Model) -> f32 {
+    match (view, model) {
+        (View::Radio, Model::DehP7600mp) => 1848.0 / 594.0,
+        (View::Radio, _) => 1400.0 / 431.0,
+        (View::Dashboard, _) => 1400.0 / 1810.0,
+    }
+}
+
+/// The window's shape: which view and faceplate it has, and how wide each one was left.
+#[derive(Default)]
+struct Shape {
+    view: Cell<View>,
+    model: Cell<Model>,
+    radio: Cell<Option<f32>>,
+    dashboard: Cell<Option<f32>>,
+    settled: Cell<Option<(f32, f32)>>,
+}
+
+impl Shape {
+    /// Everything that depends on the faceplate, but not whether it is in.
+    fn set_model(&self, app: &App, model: Model) {
+        self.model.set(model);
+        app.set_model(face_number(model));
+        help(app, model);
+    }
+
+    fn is_blue(&self) -> bool {
+        self.model.get() == Model::DehP7600mp
+    }
+
+    fn width(&self) -> &Cell<Option<f32>> {
+        match self.view.get() {
+            View::Radio => &self.radio,
+            View::Dashboard => &self.dashboard,
+        }
+    }
+
+    fn set_view(&self, app: &App, view: View) {
+        self.view.set(view);
+        app.set_dashboard(view == View::Dashboard);
+        let screen = screen_height(app);
+        let aspect = aspect(view, self.model.get());
+        let width = self.width().get().unwrap_or(match view {
+            View::Radio => 1000.0,
+            View::Dashboard => screen.map_or(980.0, |h| h * 0.88) * aspect,
+        });
+        // A width kept from a larger screen must not hide half the dashboard.
+        let width = screen.map_or(width, |h| width.min(h * 0.97 * aspect));
+        let size = (width, width / aspect);
+        self.settled.set(Some(size));
+        let window = app.window();
+        // On Wayland a window grows downwards, off the screen, and may not move itself.
+        // Shown anew, it is placed whole.
+        let anew = window.is_visible() && view == View::Dashboard && std::env::var_os("WAYLAND_DISPLAY").is_some();
+        if anew {
+            let _ = window.hide();
+        }
+        window.set_size(slint::LogicalSize::new(size.0, size.1));
+        if anew && let Err(e) = window.show() {
+            eprintln!("cannot show the dashboard: {e}");
+            let _ = slint::quit_event_loop();
+        }
+    }
+}
+
+/// What the interface calls a faceplate.
+fn face_number(model: Model) -> i32 {
+    i32::from(model == Model::DehP7600mp)
+}
+
+fn screen_height(app: &App) -> Option<f32> {
+    let monitor = app.window().with_winit_window(|w| w.current_monitor())??;
+    Some(monitor.size().height as f32 / app.window().scale_factor())
+}
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    slint::BackendSelector::new().backend_name("winit".into()).select()?;
+    slint::set_xdg_app_id("onedin")?;
+    let app = App::new()?;
+    let state_path = state::default_path();
+    let first_time = !state_path.exists();
+    let stored = state::load(&state_path);
+    let shape = Rc::new(Shape::default());
+    shape.radio.set(stored.width);
+    shape.dashboard.set(stored.dashboard_width);
+    shape.set_model(&app, stored.model);
+    shape.set_view(&app, stored.view);
+    app.set_fitted(stored.model != Model::None);
+    app.set_help(first_time);
+
+    let (tx, rx) = channel::<Message>();
+    let audio_tx = tx.clone();
+    let engine = Arc::new(Engine::new(move |n, e| drop(audio_tx.send(Message::Audio(n, e)))));
+    let shown = Arc::new(Mutex::new(None::<Display>));
+
+    let worker = {
+        let (engine, tx, weak, shown) = (engine.clone(), tx.clone(), app.as_weak(), shown.clone());
+        std::thread::Builder::new().name("radio".into()).spawn(move || {
+            let mut runtime = connect(engine, tx, weak.clone(), state_path);
+            runtime.start();
+            let mut last = Instant::now();
+            let mut previous = None;
+            loop {
+                match rx.recv_timeout(TICK.saturating_sub(last.elapsed())) {
+                    Ok(message) => runtime.handle(message),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+                if last.elapsed() >= TICK {
+                    let now = chrono::Local::now();
+                    let clock = Input::Clock { hour: now.hour() as u8, minute: now.minute() as u8 };
+                    runtime.handle(Message::Input(clock));
+                    runtime.handle(Message::Input(Input::Tick(last.elapsed())));
+                    last = Instant::now();
+                }
+                let display = runtime.display();
+                if previous.as_ref() != Some(&display) {
+                    *shown.lock().expect("no panics while holding it") = Some(display.clone());
+                    let next = display.clone();
+                    // Fails only when the window is already gone.
+                    let _ = weak.upgrade_in_event_loop(move |app| show(&app, &next));
+                    previous = Some(display);
+                }
+            }
+        })?
+    };
+
+    let panel = Rc::new(RefCell::new(Panel::new(stored.layout, stored.clip.as_deref())));
+    let release = gestures(&app, &tx, &shown, &shape, &panel);
+    faces(&app, &tx, engine.clone(), &shape);
+    let _meter = meter(&app, engine, shown, shape.clone(), panel);
+    window_events(&app, &tx, shape, release);
+    app.show()?;
+    // Changing the view may close the window for a moment; that is not the end.
+    slint::run_event_loop_until_quit()?;
+    drop(app);
+    drop(tx);
+    // The worker owns the last state; it has saved before asking to quit.
+    drop(worker);
+    Ok(())
+}
+
+/// Wires the runtime to the outside world.
+fn connect(
+    engine: Arc<Engine>,
+    tx: Sender<Message>,
+    weak: slint::Weak<App>,
+    state_path: PathBuf,
+) -> Runtime<Arc<Engine>> {
+    let bus = zbus::blocking::Connection::session().inspect_err(|e| eprintln!("no session bus: {e}")).ok();
+    let spotify = match &bus {
+        Some(bus) => {
+            let tx = tx.clone();
+            spotify::start(bus.clone(), spotify::Config::default(), move |e| drop(tx.send(Message::Spotify(e))))
+        }
+        // Orders go nowhere; everything else still works.
+        None => channel().0,
+    };
+    let publisher = bus.and_then(|bus| {
+        let tx = Mutex::new(tx.clone());
+        let send = move |r: Request| drop(tx.lock().expect("no panics while holding it").send(Message::Desktop(r)));
+        let covers = state::base("XDG_CACHE_HOME", ".cache").join("onedin");
+        Publisher::new(bus, covers, send).inspect_err(|e| eprintln!("media controls: {e}")).ok()
+    });
+    let clipboard = || arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok();
+    let watcher = Mutex::new(None);
+    let effect = move |effect| match effect {
+        Effect::Quit => {
+            let _ = weak.upgrade_in_event_loop(|_| drop(slint::quit_event_loop()));
+        }
+        Effect::PickFolder => {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                    let _ = tx.send(Message::FolderPicked(folder));
+                }
+            });
+        }
+        Effect::Scan(folder) => {
+            *watcher.lock().expect("no panics while holding it") = Some({
+                let tx = tx.clone();
+                watch(folder.clone(), move |library| drop(tx.send(Message::Scanned(folder.clone(), library))))
+            });
+        }
+    };
+    Runtime::new(engine, spotify, publisher, clipboard, effect, state_path)
+}
+
+fn show(app: &App, display: &Display) {
+    let (lit, unlit) = text_commands(&display.text);
+    app.set_lit_segments(lit.into());
+    app.set_unlit_segments(unlit.into());
+    app.set_light(match (display.on, display.brightness) {
+        (false, _) => 0.0,
+        (true, 1) => 0.38,
+        (true, 2) => 0.66,
+        (true, _) => 1.0,
+    });
+    app.set_badge(if display.source == Source::Usb { "USB" } else { "SPOTIFY" }.into());
+    app.set_shuffle(display.shuffle);
+    app.set_repeat(display.repeat != Repeat::Off);
+    app.set_repeat_one(display.repeat == Repeat::One);
+    app.set_playing(display.playing);
+}
+
+/// Asks for a clean exit, and makes sure of it.
+fn quit(tx: &Sender<Message>) {
+    let _ = tx.send(Message::Desktop(Request::Command(Command::Quit)));
+    Timer::single_shot(PATIENCE, || drop(slint::quit_event_loop()));
+}
+
+/// Mouse and keyboard. Returns what to do when the window loses the keyboard.
+fn gestures(
+    app: &App,
+    tx: &Sender<Message>,
+    shown: &Arc<Mutex<Option<Display>>>,
+    shape: &Rc<Shape>,
+    panel: &Rc<RefCell<Panel>>,
+) -> impl Fn() + 'static {
+    let press = Rc::new(RefCell::new(Press::default()));
+    let dial = Rc::new(RefCell::new(Dial::default()));
+    let timer = Rc::new(Timer::default());
+    let send = {
+        let tx = tx.clone();
+        move |input: Input| drop(tx.send(Message::Input(input)))
+    };
+
+    let down = {
+        let (press, timer, weak, send, shown) =
+            (press.clone(), timer.clone(), app.as_weak(), send.clone(), shown.clone());
+        Rc::new(move |button: Button| {
+            // Whatever was down before is over, so its hold always ends.
+            let before = press.borrow_mut().up();
+            if let Some(input) = before {
+                send(input);
+            }
+            press.borrow_mut().down(button);
+            weak.unwrap().set_down(button_name(button).into());
+            let (press, send, shown) = (press.clone(), send.clone(), shown.clone());
+            timer.start(TimerMode::SingleShot, HOLD, move || {
+                let presets = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.presets);
+                let input = press.borrow_mut().held(presets);
+                if let Some(input) = input {
+                    send(input);
+                }
+            });
+        })
+    };
+    let up = {
+        let (press, timer, weak, send) = (press.clone(), timer.clone(), app.as_weak(), send.clone());
+        Rc::new(move || {
+            timer.stop();
+            weak.unwrap().set_down("".into());
+            let input = press.borrow_mut().up();
+            if let Some(input) = input {
+                send(input);
+            }
+        })
+    };
+    let turn = {
+        let (dial, weak, send) = (dial.clone(), app.as_weak(), send.clone());
+        Rc::new(move |steps: i32| {
+            if steps != 0 {
+                weak.unwrap().set_dial_angle(dial.borrow().angle());
+                send(Input::Turn(steps));
+            }
+        })
+    };
+
+    // The display key works on the display alone: short for another clip, held for another layout.
+    let since = Rc::new(Cell::new(None::<Instant>));
+    let screen = {
+        let (panel, tx, shown) = (panel.clone(), tx.clone(), shown.clone());
+        Rc::new(move |change: fn(&mut Panel)| {
+            let on = shown.lock().expect("no panics while holding it").as_ref().is_some_and(|d| d.on);
+            if on {
+                let mut panel = panel.borrow_mut();
+                change(&mut panel);
+                let _ = tx.send(Message::Screen(panel.layout, panel.clip_name().into()));
+            }
+        })
+    };
+    {
+        let (down, since, weak) = (down.clone(), since.clone(), app.as_weak());
+        app.on_key_down(move |name| {
+            if name == "clip" {
+                since.set(Some(Instant::now()));
+                weak.unwrap().set_down(name);
+            } else if let Some(button) = name_button(&name) {
+                down(button);
+            }
+        });
+    }
+    {
+        let (up, since, weak, screen) = (up.clone(), since.clone(), app.as_weak(), screen.clone());
+        app.on_key_up(move |name| match since.take() {
+            Some(then) if name == "clip" => {
+                weak.unwrap().set_down("".into());
+                screen(if then.elapsed() >= HOLD { |p| p.layout = p.layout.next() } else { |p| p.step(1) });
+            }
+            _ => up(),
+        });
+    }
+    {
+        let dial = dial.clone();
+        app.on_dial_down(move |x, y| dial.borrow_mut().down(x, y));
+    }
+    {
+        let (dial, turn) = (dial.clone(), turn.clone());
+        app.on_dial_moved(move |x, y| {
+            let steps = dial.borrow_mut().moved(x, y);
+            turn(steps);
+        });
+    }
+    {
+        let (dial, send, shape) = (dial.clone(), send.clone(), shape.clone());
+        app.on_dial_up(move || {
+            if dial.borrow_mut().up() {
+                send(Input::Press(if shape.is_blue() { Button::Pause } else { Button::Dial }));
+            }
+        });
+    }
+    {
+        let (dial, turn) = (dial.clone(), turn.clone());
+        // Touchpads send many small movements; add them up to whole notches.
+        let rest = RefCell::new(0f32);
+        app.on_wheel(move |delta| {
+            let mut rest = rest.borrow_mut();
+            *rest += delta / 60.0;
+            let steps = if delta.abs() >= 30.0 { delta.signum() } else { rest.trunc() };
+            *rest = if delta.abs() >= 30.0 { 0.0 } else { *rest - steps };
+            dial.borrow_mut().turn(steps as i32);
+            turn(steps as i32);
+        });
+    }
+    {
+        let (weak, down, tx, shape) = (app.as_weak(), down, tx.clone(), shape.clone());
+        app.on_typed(move |text, repeat, control| {
+            let app = weak.unwrap();
+            let is = |k: slint::platform::Key| text.starts_with(char::from(k));
+            if is(slint::platform::Key::F1) {
+                app.set_help(!repeat ^ app.get_help());
+                return true;
+            }
+            if app.get_help() && !repeat {
+                app.set_help(false);
+                if is(slint::platform::Key::Escape) {
+                    return true;
+                }
+            }
+            if control {
+                let wanted = text.eq_ignore_ascii_case("q") || text.as_str() == "\u{11}";
+                if wanted {
+                    quit(&tx);
+                }
+                return wanted;
+            }
+            if app.get_picker() {
+                let last = MODELS.len() as i32 - 1;
+                match () {
+                    _ if is(slint::platform::Key::UpArrow) => app.set_picked((app.get_picked() - 1).max(0)),
+                    _ if is(slint::platform::Key::DownArrow) => app.set_picked((app.get_picked() + 1).min(last)),
+                    _ if is(slint::platform::Key::Return) && !repeat => app.invoke_choose(app.get_picked()),
+                    _ if !repeat => app.set_picker(false),
+                    _ => {}
+                }
+                return true;
+            }
+            let view = text.eq_ignore_ascii_case("v");
+            if view || text.eq_ignore_ascii_case("r") {
+                let turn = |view| {
+                    shape.set_view(&app, view);
+                    let _ = tx.send(Message::View(view));
+                };
+                match shape.view.get() {
+                    // A faceplate in the air belongs to the dashboard.
+                    _ if repeat || app.get_loose() => {}
+                    View::Dashboard if view && app.get_fitted() => turn(View::Radio),
+                    // There is no radio to show alone: offer one.
+                    View::Dashboard => app.invoke_pick(),
+                    View::Radio => {
+                        turn(View::Dashboard);
+                        if !view {
+                            app.invoke_pick();
+                        }
+                    }
+                }
+                return true;
+            }
+            for (key, steps) in [(slint::platform::Key::UpArrow, 1), (slint::platform::Key::DownArrow, -1)] {
+                if is(key) {
+                    dial.borrow_mut().turn(steps);
+                    turn(steps);
+                    return true;
+                }
+            }
+            if text.eq_ignore_ascii_case("p") {
+                if !repeat {
+                    let _ = tx.send(Message::Input(Input::Power));
+                }
+                return true;
+            }
+            if shape.is_blue() && text.eq_ignore_ascii_case("c") {
+                if text.as_str() == "c" {
+                    screen(|p| p.step(1))
+                } else {
+                    screen(|p| p.step(-1))
+                }
+                return true;
+            }
+            if shape.is_blue() && text.eq_ignore_ascii_case("l") {
+                if !repeat {
+                    screen(|p| p.layout = p.layout.next());
+                }
+                return true;
+            }
+            let button = match key_button(&text) {
+                Some(_) if shape.is_blue() && text.as_str() == " " => Some(Button::Pause),
+                Some(button) if shape.is_blue() => blue_button(button),
+                button => button,
+            };
+            let Some(button) = button else { return false };
+            if !repeat {
+                down(button);
+            }
+            true
+        });
+    }
+    // Any key: with Shift involved, the release can carry another character than the press.
+    app.on_untyped(move |_| up());
+    let weak = app.as_weak();
+    move || {
+        timer.stop();
+        if let Some(app) = weak.upgrade() {
+            app.set_down("".into());
+        }
+        let input = press.borrow_mut().cancel();
+        if let Some(input) = input {
+            send(input);
+        }
+    }
+}
+
+/// Choosing a faceplate, and the show of changing it.
+fn faces(app: &App, tx: &Sender<Message>, engine: Arc<Engine>, shape: &Rc<Shape>) {
+    // The one chosen last, which may still be on its way in.
+    let model = Rc::new(Cell::new(shape.model.get()));
+    let index = |m: Model| MODELS.iter().position(|o| *o == m).unwrap_or(0) as i32;
+    {
+        let (weak, model) = (app.as_weak(), model.clone());
+        app.on_pick(move || {
+            let app = weak.unwrap();
+            if !app.get_loose() {
+                app.set_picked(index(model.get()));
+                app.set_picker(true);
+            }
+        });
+    }
+    let (weak, tx, shape) = (app.as_weak(), tx.clone(), shape.clone());
+    app.on_choose(move |chosen| {
+        let app = weak.unwrap();
+        app.set_picker(false);
+        let Some(&wanted) = MODELS.get(chosen as usize) else { return };
+        if app.get_changing() || wanted == model.get() {
+            return;
+        }
+        app.set_changing(true);
+        let (tx, engine, shape) = (tx.clone(), engine.clone(), shape.clone());
+        let list: VecDeque<_> = steps(model.replace(wanted), wanted).into();
+        perform(app.as_weak(), list, move |app: &App, step| act(app, step, &tx, &engine, &shape));
+    });
+}
+
+/// Runs the steps one after another.
+fn perform(weak: slint::Weak<App>, mut list: VecDeque<(Duration, Step)>, act: impl Fn(&App, Step) + 'static) {
+    let Some((wait, step)) = list.pop_front() else {
+        if let Some(app) = weak.upgrade() {
+            app.set_changing(false);
+        }
+        return;
+    };
+    Timer::single_shot(wait, move || {
+        let Some(app) = weak.upgrade() else { return };
+        act(&app, step);
+        perform(weak, list, act);
+    });
+}
+
+fn act(app: &App, step: Step, tx: &Sender<Message>, engine: &Engine, shape: &Shape) {
+    let pose = |pose, time: Duration| {
+        app.set_travel(time.as_millis() as i64);
+        app.set_pose(match pose {
+            Pose::Away => 0,
+            Pose::Front => 1,
+            Pose::Seated => 2,
+        });
+    };
+    match step {
+        Step::Release => drop(tx.send(Message::Fitted(Model::None))),
+        Step::Take(model, at) => {
+            app.set_loose_model(face_number(model));
+            pose(at, Duration::ZERO);
+            app.set_loose(true);
+            app.set_fitted(false);
+        }
+        Step::Move(to, time) => pose(to, time),
+        Step::Click(model) => {
+            engine.click();
+            shape.set_model(app, model);
+            app.set_fitted(true);
+            let _ = tx.send(Message::Fitted(model));
+        }
+        Step::Clear => app.set_loose(false),
+    }
+}
+
+/// Redraws what moves: the red faceplate's level meter, or the blue one's display.
+fn meter(
+    app: &App,
+    engine: Arc<Engine>,
+    shown: Arc<Mutex<Option<Display>>>,
+    shape: Rc<Shape>,
+    panel: Rc<RefCell<Panel>>,
+) -> Timer {
+    let (weak, timer) = (app.as_weak(), Timer::default());
+    let meters = RefCell::new([Meter::default(), Meter::default()]);
+    let last = RefCell::new((Instant::now(), usize::MAX));
+    let waited = Cell::new(Duration::ZERO);
+    timer.start(TimerMode::Repeated, FRAME, move || {
+        let display = shown.lock().expect("no panics while holding it").clone();
+        let live = display.as_ref().is_some_and(|d| d.source == Source::Usb && d.on);
+        let (then, drawn) = &mut *last.borrow_mut();
+        let passed = then.elapsed();
+        *then = Instant::now();
+        let peaks = engine.take_levels();
+        let mut meters = meters.borrow_mut();
+        let levels = [0, 1].map(|i| meters[i].update(if live { peaks[i] } else { 0.0 }, passed.as_secs_f32()));
+        let app = weak.unwrap();
+        if shape.is_blue() {
+            waited.set(waited.get() + passed);
+            if waited.get() < SLOW_FRAME {
+                return;
+            }
+            let passed = waited.take();
+            let Some(display) = display.filter(|_| app.get_fitted()) else { return };
+            let window = app.window().size();
+            // The display takes 36 % of the faceplate, and that 70 % of the dashboard.
+            let share = if app.get_dashboard() { 0.36 * 0.697 } else { 0.36 };
+            let size = ((window.width as f32 * share / WIDTH as f32).ceil() as usize).clamp(1, 6);
+            if let Some(picture) = panel.borrow_mut().picture(&display, levels, passed, size) {
+                app.set_screen(picture);
+            }
+            return;
+        }
+        // Redrawing only on visible change keeps an idle window idle.
+        let level = levels[0].max(levels[1]);
+        let columns = (level * 28.0).round() as usize;
+        if columns != *drawn {
+            *drawn = columns;
+            let (lit, unlit) = meter_commands(level);
+            app.set_lit_meter(lit.into());
+            app.set_unlit_meter(unlit.into());
+        }
+    });
+    timer
+}
+
+/// The width that restores the proportions, following the edge that was dragged.
+pub fn fit(before: (f32, f32), now: (f32, f32), aspect: f32) -> f32 {
+    let change = |now: f32, before: f32| ((now - before) / before).abs();
+    if change(now.0, before.0) >= change(now.1, before.1) { now.0 } else { now.1 * aspect }
+}
+
+/// Keeps the window in proportion, and closes cleanly.
+fn window_events(app: &App, tx: &Sender<Message>, shape: Rc<Shape>, release: impl Fn() + 'static) {
+    let (weak, tx) = (app.as_weak(), tx.clone());
+    let settle = Timer::default();
+    app.window().on_winit_window_event(move |_, event| {
+        match event {
+            winit::event::WindowEvent::CloseRequested => {
+                quit(&tx);
+                return EventResult::PreventDefault;
+            }
+            winit::event::WindowEvent::Focused(false) => release(),
+            winit::event::WindowEvent::Resized(_) => {
+                let (weak, tx, shape) = (weak.clone(), tx.clone(), shape.clone());
+                settle.start(TimerMode::SingleShot, Duration::from_millis(250), move || {
+                    let Some(app) = weak.upgrade() else { return };
+                    let window = app.window();
+                    if window.is_maximized() || window.is_fullscreen() {
+                        return;
+                    }
+                    let size = window.size().to_logical(window.scale_factor());
+                    let now = (size.width, size.height);
+                    let (view, aspect) = (shape.view.get(), aspect(shape.view.get(), shape.model.get()));
+                    let width = fit(shape.settled.get().unwrap_or(now), now, aspect);
+                    let wanted = (width, width / aspect);
+                    shape.settled.set(Some(wanted));
+                    shape.width().set(Some(width));
+                    if (now.0 - wanted.0).abs() > 1.5 || (now.1 - wanted.1).abs() > 1.5 {
+                        window.set_size(slint::LogicalSize::new(wanted.0, wanted.1));
+                    }
+                    let _ = tx.send(Message::Width(view, width));
+                });
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
+}
+
+type Rows = [(&'static str, &'static str); 11];
+
+const BLUE_ES: (Rows, Rows) = (
+    [
+        ("SRC  (S)", "Cambia de fuente. Mantener: apagar"),
+        ("Rueda izq.  (↑ ↓)", "Volumen. Pulsar: pausa"),
+        ("Rueda der.  (← →)", "Canción; ▲ ▼ carpeta. Mantener: avanzar"),
+        ("ENT  (Intro, F)", "Buscar y confirmar. Mantener: menú"),
+        ("ESC  (Esc)", "Volver. Mantener: atenuar la luz"),
+        ("TEXT  (D)", "Todo, título, artista, álbum, tiempo, hora"),
+        ("DISP  (C)", "Siguiente vídeo (Mayús+C: anterior)"),
+        ("DISP mantenido  (L)", "Cambiar la disposición de la pantalla"),
+        ("OPEN  (E)", "Elegir la carpeta de música"),
+        ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+        ("P,  Ctrl+Q", "Encender y apagar; cerrar"),
+    ],
+    [
+        ("AUDIO", "Graves, medios y agudos: ▲ ▼ (USB)"),
+        ("EQ", "Siguiente ecualización (USB)"),
+        ("EQ-EX", "Super graves (USB)"),
+        ("FUNC", "Aleatorio. Mantener: repetir"),
+        ("NEWS TA  (T)", "Hora"),
+        ("1-6 en USB", "Como en la roja; 4 es pausa"),
+        ("1-6 en Spotify", "Abrir una lista"),
+        ("1-6 mantenido", "Guardar el enlace copiado (Spotify)"),
+        ("Espacio", "Pausa"),
+        ("V", "Cambiar entre radio y salpicadero"),
+        ("R  (bandeja)", "Quitar o cambiar la radio"),
+    ],
+);
+
+const BLUE_EN: (Rows, Rows) = (
+    [
+        ("SRC  (S)", "Next source. Hold: power off"),
+        ("Left knob  (↑ ↓)", "Volume. Press: pause"),
+        ("Right knob  (← →)", "Song; ▲ ▼ folder. Hold: seek"),
+        ("ENT  (Enter, F)", "Browse and confirm. Hold: menu"),
+        ("ESC  (Esc)", "Back. Hold: dim the lights"),
+        ("TEXT  (D)", "All, title, artist, album, time, clock"),
+        ("DISP  (C)", "Next clip (Shift+C: previous)"),
+        ("DISP, held  (L)", "Change the display's layout"),
+        ("OPEN  (E)", "Choose the music folder"),
+        ("Drag", "Move the window; edges: resize"),
+        ("P,  Ctrl+Q", "Power; quit"),
+    ],
+    [
+        ("AUDIO", "Bass, mid and treble: ▲ ▼ (USB)"),
+        ("EQ", "Next equaliser curve (USB)"),
+        ("EQ-EX", "Super bass (USB)"),
+        ("FUNC", "Shuffle. Hold: repeat"),
+        ("NEWS TA  (T)", "Clock"),
+        ("1-6 on USB", "As on the red one; 4 is pause"),
+        ("1-6 on Spotify", "Open a playlist"),
+        ("1-6, held", "Store the copied link (Spotify)"),
+        ("Space", "Pause"),
+        ("V", "Switch between radio and dashboard"),
+        ("R  (tray)", "Remove or change the radio"),
+    ],
+);
+
+fn help(app: &App, model: Model) {
+    let spanish = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+        .is_some_and(|l| l.starts_with("es"));
+    let (title, foot, mut left, mut right): (_, _, Rows, Rows) = if spanish {
+        (
+            "CONTROLES",
+            "Clic o Esc para cerrar. F1 vuelve a mostrarlo.",
+            [
+                ("SRC  (S)", "Cambia de fuente. Mantener: apagar"),
+                ("Rueda  (↑ ↓, Intro)", "Volumen. Pulsar: menú y confirmar"),
+                ("Lupa  (F)", "Buscar música (USB)"),
+                ("—  (D)", "Todo, título, artista, álbum, tiempo, hora"),
+                ("Flecha  (Esc)", "Volver. Mantener: atenuar la luz"),
+                ("BAND  (B)", "Spotify: listas o funciones en 1-6"),
+                ("BAND mantenido", "Cerrar"),
+                ("Expulsar  (E)", "Elegir la carpeta de música"),
+                ("Arrastrar", "Mover la ventana; bordes: tamaño"),
+                ("P", "Encender y apagar"),
+                ("Ctrl+Q", "Cerrar"),
+            ],
+            [
+                ("Pistas  (← →)", "Anterior, siguiente. Mantener: avanzar"),
+                ("1  2", "Carpeta anterior y siguiente (USB)"),
+                ("3", "Volver al principio de la canción"),
+                ("4  (Espacio)", "Pausa"),
+                ("5", "Aleatorio"),
+                ("6", "Repetir: todo, una, no"),
+                ("1-6 con listas", "Abrir una lista de Spotify"),
+                ("1-6 mantenido", "Guardar el enlace copiado"),
+                ("V", "Cambiar entre radio y salpicadero"),
+                ("R  (bandeja)", "Quitar o cambiar la radio"),
+                ("", ""),
+            ],
+        )
+    } else {
+        (
+            "CONTROLS",
+            "Click or Esc to close. F1 shows this again.",
+            [
+                ("SRC  (S)", "Next source. Hold: power off"),
+                ("Dial  (↑ ↓, Enter)", "Volume. Press: menu and confirm"),
+                ("Magnifier  (F)", "Browse music (USB)"),
+                ("—  (D)", "All, title, artist, album, time, clock"),
+                ("Arrow  (Esc)", "Back. Hold: dim the lights"),
+                ("BAND  (B)", "Spotify: playlists or functions on 1-6"),
+                ("BAND, held", "Quit"),
+                ("Eject  (E)", "Choose the music folder"),
+                ("Drag", "Move the window; edges: resize"),
+                ("P", "Power"),
+                ("Ctrl+Q", "Quit"),
+            ],
+            [
+                ("Track  (← →)", "Previous, next. Hold: seek"),
+                ("1  2", "Previous and next folder (USB)"),
+                ("3", "Back to the start of the song"),
+                ("4  (Space)", "Pause"),
+                ("5", "Shuffle"),
+                ("6", "Repeat: all, one, off"),
+                ("1-6, playlists", "Open a Spotify playlist"),
+                ("1-6, held", "Store the copied link"),
+                ("V", "Switch between radio and dashboard"),
+                ("R  (tray)", "Remove or change the radio"),
+                ("", ""),
+            ],
+        )
+    };
+    if model == Model::DehP7600mp {
+        (left, right) = if spanish { BLUE_ES } else { BLUE_EN };
+    }
+    let rows = |rows: Rows| {
+        let rows: Vec<HelpRow> =
+            rows.iter().map(|(key, does)| HelpRow { key: (*key).into(), does: (*does).into() }).collect();
+        ModelRc::new(VecModel::from(rows))
+    };
+    app.set_no_radio(if spanish { "Sin reproductor" } else { "No radio" }.into());
+    app.set_change_hint(if spanish { "Cambiar radio" } else { "Change radio" }.into());
+    app.set_help_title(title.into());
+    app.set_help_foot(foot.into());
+    app.set_help_left(rows(left));
+    app.set_help_right(rows(right));
+}

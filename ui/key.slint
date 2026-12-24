@@ -1,0 +1,47 @@
+// One key of the faceplate: unlit, lit and pressed artwork stacked in place.
+export component Key inherits Rectangle {
+    in property <string> id;
+    in property <length> u;
+    in property <float> light;
+    in property <bool> down;
+    in property <float> box-x;
+    in property <float> box-y;
+    in property <float> box-w;
+    in property <float> box-h;
+    in property <image> off;
+    in property <image> on;
+    in property <image> hot;
+    callback pressed();
+    callback released();
+
+    property <length> sink: root.down ? 1.8 * root.u : 0px;
+    animate sink { duration: 60ms; }
+
+    x: root.box-x * root.u;
+    y: root.box-y * root.u;
+    width: root.box-w * root.u;
+    height: root.box-h * root.u;
+    accessible-role: button;
+    accessible-label: root.id;
+
+    Image { y: root.sink; width: 100%; height: 100%; source: root.off; }
+    Image {
+        y: root.sink; width: 100%; height: 100%; source: root.on;
+        opacity: root.light;
+        animate opacity { duration: 350ms; }
+    }
+    Image {
+        y: root.sink; width: 100%; height: 100%; source: root.hot;
+        opacity: root.down && root.light > 0 ? 0.85 : 0;
+        animate opacity { duration: 90ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { root.pressed(); }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.released(); }
+            }
+        }
+    }
+}

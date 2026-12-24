@@ -1,0 +1,118 @@
+// The blue faceplate, cut from its photograph by art/blue.py. `u` is one unit of its 1848x594 grid.
+
+component Pressed inherits Rectangle {
+    in property <length> u;
+    in property <bool> down;
+    in property <float> light;
+    in property <bool> fine;
+    in property <string> id;
+    in property <float> px;
+    in property <float> py;
+    in property <float> pw;
+    in property <float> ph;
+    callback pressed();
+    callback released();
+
+    x: root.px * root.u; y: root.py * root.u; width: root.pw * root.u; height: root.ph * root.u;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.id;
+    Image {
+        x: -root.px * root.u; y: -root.py * root.u; width: 1848 * root.u; height: 594 * root.u;
+        source: root.fine ? @image-url("blue/hot.png") : @image-url("blue/hot-small.png");
+        opacity: !root.down ? 0 : root.light > 0 ? 0.9 : 0.25;
+        animate opacity { duration: 90ms; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { root.pressed(); }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.released(); }
+            }
+        }
+    }
+}
+
+struct Spot { id: string, x: float, y: float, w: float, h: float }
+
+export component BlueFace inherits Rectangle {
+    in property <length> u;
+    in property <float> light;
+    in property <string> down;
+    in property <image> screen;
+    callback key-down(string);
+    callback key-up(string);
+    callback dial-down(float, float);
+    callback dial-moved(float, float);
+    callback dial-up();
+    callback wheel(float);
+
+    property <bool> fine: root.width / 1phx > 1000;
+
+    width: 1848 * root.u; height: 594 * root.u;
+    Image { width: 100%; height: 100%; source: root.fine ? @image-url("blue/off.png") : @image-url("blue/off-small.png"); }
+    WindowMoveArea {
+        width: 100%; height: 100%;
+        TouchArea { scroll-event(e) => { root.wheel(e.delta-y / 1px); accept } }
+    }
+    Image {
+        width: 100%; height: 100%; source: root.fine ? @image-url("blue/lit.png") : @image-url("blue/lit-small.png");
+        opacity: root.light;
+        animate opacity { duration: 350ms; }
+    }
+    Image {
+        x: 602 * root.u; y: 205.5 * root.u; width: 666 * root.u; height: 165 * root.u;
+        source: root.screen;
+        opacity: root.light;
+        animate opacity { duration: 350ms; }
+    }
+
+    for spot in [
+        { id: "clock", x: 95, y: 116, w: 106, h: 186 }, { id: "src", x: 95, y: 318, w: 156, h: 162 },
+        { id: "back", x: 1654, y: 112, w: 108, h: 190 }, { id: "enter", x: 1610, y: 318, w: 152, h: 157 },
+        { id: "disp", x: 434, y: 228, w: 61, h: 43 }, { id: "clip", x: 434, y: 336, w: 61, h: 42 },
+        { id: "audio", x: 1358, y: 227, w: 61, h: 43 }, { id: "func", x: 1358, y: 334, w: 61, h: 43 },
+        { id: "eq", x: 262, y: 458, w: 156, h: 48 }, { id: "eqex", x: 1435, y: 454, w: 158, h: 50 },
+        { id: "eject", x: 1628, y: 99, w: 48, h: 48 },
+        { id: "k1", x: 534, y: 430, w: 108, h: 72 }, { id: "k2", x: 688, y: 430, w: 86, h: 72 },
+        { id: "k3", x: 818, y: 430, w: 88, h: 72 }, { id: "k4", x: 950, y: 430, w: 86, h: 72 },
+        { id: "k5", x: 1080, y: 430, w: 89, h: 72 }, { id: "k6", x: 1212, y: 430, w: 114, h: 72 },
+    ] : Pressed {
+        u: root.u; light: root.light; fine: root.fine; id: spot.id; down: root.down == spot.id;
+        px: spot.x; py: spot.y; pw: spot.w; ph: spot.h;
+        pressed => { root.key-down(spot.id); }
+        released => { root.key-up(spot.id); }
+    }
+
+    // The volume knob; its light does not turn with it.
+    dial := TouchArea {
+        x: 125.5 * root.u; y: 167 * root.u; width: 264 * root.u; height: 264 * root.u;
+        mouse-cursor: grab;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) {
+                    root.dial-down((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u);
+                }
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.dial-up(); }
+            }
+        }
+        moved => { root.dial-moved((self.mouse-x - self.width / 2) / root.u, (self.mouse-y - self.height / 2) / root.u); }
+        scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+    }
+
+    // The four-way knob covers the corner keys behind it.
+    TouchArea {
+        x: 1463.5 * root.u; y: 166 * root.u; width: 264 * root.u; height: 264 * root.u;
+        scroll-event(e) => { root.wheel(e.delta-y / 1px); accept }
+    }
+    for spot in [
+        { id: "up", x: 1535, y: 170, w: 121, h: 82 }, { id: "down", x: 1535, y: 344, w: 121, h: 82 },
+        { id: "left", x: 1467, y: 238, w: 82, h: 121 }, { id: "right", x: 1642, y: 238, w: 82, h: 121 },
+    ] : Pressed {
+        u: root.u; light: root.light; fine: root.fine; id: spot.id; down: root.down == spot.id;
+        px: spot.x; py: spot.y; pw: spot.w; ph: spot.h;
+        pressed => { root.key-down(spot.id); }
+        released => { root.key-up(spot.id); }
+    }
+}

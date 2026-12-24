@@ -1,0 +1,143 @@
+// The dashboard around the radio. Everything is placed on its 1400x1810 grid; `v` is one unit.
+
+export component Dashboard inherits Rectangle {
+    in property <length> v;
+    in property <bool> empty;
+    in property <bool> busy;
+    in property <string> hint;
+    callback pick();
+
+    border-radius: 44 * root.v;
+    clip: true;
+    Image {
+        width: 100%; height: 100%;
+        // Shrinking a large picture a lot makes it shimmer.
+        source: root.height / 1phx > 1150 ? @image-url("dash/dash.jpg") : @image-url("dash/dash-small.jpg");
+    }
+    WindowMoveArea { x: 0; y: 0; width: 100%; height: 100%; }
+
+    if root.empty && !root.busy: TouchArea {
+        x: 220 * root.v; y: 1072 * root.v; width: 960 * root.v; height: 296 * root.v;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.hint;
+        clicked => { root.pick(); }
+    }
+    tray := TouchArea {
+        x: 232 * root.v; y: 1396 * root.v; width: 936 * root.v; height: 196 * root.v;
+        enabled: !root.busy;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.hint;
+        clicked => { root.pick(); }
+        Text {
+            text: root.hint;
+            color: #d9dcdf;
+            font-size: 30 * root.v;
+            opacity: tray.has-hover && tray.enabled ? 0.85 : 0;
+            animate opacity { duration: 180ms; }
+        }
+    }
+}
+
+/// An unlit faceplate in the hand.
+export component Loose inherits Rectangle {
+    in property <int> model;
+    in property <length> v;
+    in property <bool> shown;
+    in property <int> pose;
+    in property <duration> travel;
+
+    property <float> zoom: root.pose == 0 ? 1.36 : root.pose == 1 ? 1.18 : 1;
+    property <float> drop: root.pose == 0 ? 120 : root.pose == 1 ? 54 : 0;
+    property <float> seen: root.pose == 0 ? 0 : 1;
+    animate zoom, drop { duration: root.travel; easing: ease-in-out; }
+    animate seen { duration: root.travel * 0.7; easing: ease-out; }
+
+    property <bool> blue: root.model == 1;
+    x: (root.blue ? 212 : 220) * root.v; y: ((root.blue ? 1063 : 1072) + root.drop) * root.v;
+    width: (root.blue ? 976 : 960) * root.v; height: (root.blue ? 313.7 : 295.5) * root.v;
+    visible: root.shown;
+    opacity: root.seen;
+    transform-scale: root.zoom;
+    // Its shadow falls further the further it is from the slot.
+    Image {
+        x: -80 * root.v; y: (-80 + (root.zoom - 1) * 260) * root.v; width: 1120 * root.v; height: 455.5 * root.v;
+        source: @image-url("dash/shadow.png");
+        opacity: min(1, (root.zoom - 1) * 5.5);
+    }
+    Image { width: 100%; height: 100%; source: root.blue ? @image-url("blue/off-small.png") : @image-url("red/off.png"); }
+    TouchArea { }
+}
+
+component Choice inherits Rectangle {
+    in property <length> v;
+    in property <string> name;
+    in property <image> picture;
+    in property <bool> current;
+    callback hovered();
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.name;
+    border-radius: 11 * root.v;
+    background: root.current ? #2b2e32 : transparent;
+    if root.current: Rectangle { x: 0; width: 5 * root.v; border-radius: 2 * root.v; background: #ff4a3e; }
+    Image { x: 14 * root.v; width: 390 * root.v; source: root.picture; }
+    Text {
+        x: root.picture.width > 0 ? 430 * root.v : 0;
+        width: root.width - self.x;
+        horizontal-alignment: root.picture.width > 0 ? left : center;
+        text: root.name; color: root.picture.width > 0 ? #f0f2f4 : #b4b8bd;
+        font-size: (root.picture.width > 0 ? 34 : 26) * root.v;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        changed has-hover => { if (self.has-hover) { root.hovered(); } }
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The list of radios, hanging from the slot.
+export component Picker inherits Rectangle {
+    in property <length> v;
+    in property <string> no-radio;
+    in-out property <int> picked;
+    callback choose(int);
+    callback dismiss();
+
+    TouchArea { clicked => { root.dismiss(); } }
+    panel := Rectangle {
+        x: 330 * root.v; y: 1384 * root.v; width: 740 * root.v; height: (20 + 142 + 4 + 142 + 4 + 72) * root.v;
+        opacity: 0;
+        init => { self.opacity = 1; }
+        animate opacity { duration: 140ms; }
+        border-radius: 18 * root.v; border-width: 2 * root.v; border-color: #6d7278;
+        background: #141517;
+        drop-shadow-blur: 30 * root.v; drop-shadow-offset-y: 10 * root.v; drop-shadow-color: #000000c0;
+        TouchArea { }
+        Path {
+            x: 348 * root.v; y: -20 * root.v; width: 44 * root.v; height: 23 * root.v;
+            viewbox-width: 44; viewbox-height: 23;
+            commands: "M1 22.500L22 1L43 22.500"; fill: #141517; stroke: #6d7278; stroke-width: 2 * root.v;
+        }
+        Rectangle { x: 6 * root.v; y: 2 * root.v; width: parent.width - 12 * root.v; height: 8 * root.v; background: #141517; }
+        Choice {
+            x: 10 * root.v; y: 10 * root.v; width: 720 * root.v; height: 142 * root.v;
+            v: root.v; name: "DEH-09BT"; picture: @image-url("red/thumb.png"); current: root.picked == 0;
+            hovered => { root.picked = 0; }
+            clicked => { root.choose(0); }
+        }
+        Choice {
+            x: 10 * root.v; y: 156 * root.v; width: 720 * root.v; height: 142 * root.v;
+            v: root.v; name: "DEH-P7600MP"; picture: @image-url("blue/thumb.png"); current: root.picked == 1;
+            hovered => { root.picked = 1; }
+            clicked => { root.choose(1); }
+        }
+        Choice {
+            x: 10 * root.v; y: 302 * root.v; width: 720 * root.v; height: 72 * root.v;
+            v: root.v; name: root.no-radio; current: root.picked == 2;
+            hovered => { root.picked = 2; }
+            clicked => { root.choose(2); }
+        }
+    }
+}

@@ -1,0 +1,81 @@
+//! Local playback. Two halves meet at a lock-free ring buffer: the [`Feeder`]
+//! decodes on a normal thread, the [`Mixer`] runs inside the audio callback.
+mod decode;
+mod dsp;
+mod engine;
+mod feeder;
+mod mixer;
+mod resample;
+
+pub use decode::{AudioError, FileReader};
+pub use dsp::{Dsp, volume_gain};
+pub use engine::Engine;
+pub use feeder::{AudioEvent, Feeder};
+pub use mixer::Mixer;
+pub use resample::Resample;
+
+use crate::core::{Eq3, MAX_VOLUME};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+
+/// Everything is interleaved stereo from the decoder onwards.
+pub const CHANNELS: usize = 2;
+
+/// Values both halves can read without waiting for each other.
+pub struct Shared {
+    playing: AtomicBool,
+    volume: AtomicU32,
+    eq: AtomicU32,
+    /// Bumped to ask the mixer to discard what is buffered; it answers in `flushed`.
+    flush: AtomicU32,
+    flushed: AtomicU32,
+    /// Frames played since the last flush.
+    played: AtomicU64,
+    levels: [AtomicU32; CHANNELS],
+    /// Counts the clicks asked for.
+    clicks: AtomicU32,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            playing: AtomicBool::new(false),
+            volume: AtomicU32::new(MAX_VOLUME.into()),
+            eq: AtomicU32::new(0),
+            flush: AtomicU32::new(0),
+            flushed: AtomicU32::new(0),
+            played: AtomicU64::new(0),
+            levels: Default::default(),
+            clicks: AtomicU32::new(0),
+        }
+    }
+}
+
+impl Shared {
+    pub fn set_playing(&self, on: bool) {
+        self.playing.store(on, Relaxed);
+    }
+
+    pub fn set_volume(&self, volume: u8) {
+        self.volume.store(volume.into(), Relaxed);
+    }
+
+    pub fn set_eq(&self, eq: Eq3) {
+        let [a, b, c] = [eq.bass, eq.mid, eq.treble].map(|v| v as u8);
+        self.eq.store(u32::from_le_bytes([a, b, c, 0]), Relaxed);
+    }
+
+    /// Plays the sound of a faceplate snapping in, over whatever plays.
+    pub fn click(&self) {
+        self.clicks.fetch_add(1, Relaxed);
+    }
+
+    fn eq(&self) -> Eq3 {
+        let [bass, mid, treble, _] = self.eq.load(Relaxed).to_le_bytes().map(|v| v as i8);
+        Eq3 { bass, mid, treble }
+    }
+
+    /// Peak level per channel since the last call, before volume.
+    pub fn take_levels(&self) -> [f32; CHANNELS] {
+        self.levels.each_ref().map(|l| f32::from_bits(l.swap(0, Relaxed)))
+    }
+}

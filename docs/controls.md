@@ -1,0 +1,49 @@
+# Controls
+
+F1 shows these in the app, for the radio that is fitted.
+
+## Both radios
+
+- **V** switches between the radio alone and the dashboard.
+- **R**, or a click on the tray, removes the radio or fits another.
+- **P** is power and **Ctrl+Q** quits.
+- Drag the radio to move the window, and its edges to resize it.
+
+## Red: DEH-09BT
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| SRC | S | Next source | Power off |
+| Dial | ↑ ↓, Enter | Turn: volume. Press: menu, confirm | |
+| Magnifier | F or / | Browse music (USB) | |
+| — | D | Artist and title, title, artist, album, time, clock | |
+| Arrow | Esc or Backspace | Back | Dim the lights |
+| BAND | B | Spotify: playlists or functions on 1-6 | Quit |
+| Eject | E | Choose the music folder | |
+| Track | ← → | Previous, next | Seek |
+| 1, 2 | 1, 2 | Previous, next folder (USB) | |
+| 3 | 3 | Back to the start of the song | |
+| 4 | 4 or Space | Pause | |
+| 5 | 5 | Shuffle | |
+| 6 | 6 | Repeat: all, one, off | |
+
+To store a Spotify playlist: copy its link, press BAND, and hold 1-6.
+
+## Blue: DEH-P7600MP
+
+| Key | Keyboard | Short press | Held |
+|---|---|---|---|
+| SRC/OFF | S | Next source | Power off |
+| Left knob | ↑ ↓ | Turn: volume. Press: pause | |
+| Right knob | ← → | Left, right: song. Up, down: folder | Seek |
+| ENT/MODE | Enter or F | Browse, confirm | Menu |
+| ESC | Esc or Backspace | Back | Dim the lights |
+| TEXT | D | Artist and title, title, artist, album, time, clock | |
+| DISP/SCRL | C (Shift+C goes back) | Next clip | Next layout (L) |
+| AUDIO, EQ, EQ-EX | | Bass, mid and treble; next curve; super bass | |
+| FUNC | | Shuffle | Repeat |
+| NEWS/TA | T | Clock | |
+| OPEN | E | Choose the music folder | |
+| 1-6 | 1-6 | Spotify: playlists. USB: as on the red one | Spotify: store a link |
+
+To store a Spotify playlist: copy its link and hold 1-6 while on Spotify.

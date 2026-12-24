@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OneDIN
+Comment=A music player that works like a car stereo
+Comment[es]=Reproductor de música que funciona como un autorradio
+Exec=onedin
+Icon=onedin
+Categories=AudioVideo;Audio;Player;
+Terminal=false
+StartupWMClass=onedin

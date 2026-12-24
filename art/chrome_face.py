@@ -63,7 +63,7 @@ def pill(cx, cy, rx, ry):
         + path(ellipse(cx, cy, rx + 1.500, ry + 1.500), 'fill="#1b1c20"') + path(ellipse(cx, cy, rx - 1.500, ry - 1.500), 'fill="url(#pill)"') + path(ellipse(cx, cy - ry * .42, rx * .7, ry * .3), 'fill="#fff" opacity=".85" filter="url(#b1)"')
 
 def logo():
-    plate = "M812 69H842Q853 70 856 79H997L999 70H1016L1015 79H1024Q1037 82 1037 91Q1036 102 1024 103H809V72Z"
+    plate = "M811 68H838Q847 68.500 851 73H995.500V68H1010V73H1023Q1037 75 1037 88Q1036 102 1023 103H810V69Z"
     d = text("Panasonic", 814, 1032, 98, 26, "b")
     return path(plate, 'fill="#1d1d20" stroke="#1d1d20" stroke-width="2" stroke-linejoin="round"') + path(d, 'fill="#fdfdfd" stroke="#fdfdfd" stroke-width=".9"')
 

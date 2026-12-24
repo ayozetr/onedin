@@ -40,6 +40,6 @@ out the format of the animations. The Philips DC480 is drawn after
 [a photograph by Vogler](https://commons.wikimedia.org/wiki/File:Philips_DC480_car_stereo.jpg)
 ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)). Fonts:
 Michroma, Barlow Condensed, Open Sans, Liberation Sans, Liberation Serif,
-Libertinus Sans and Kalam (SIL OFL), and DejaVu Serif.
+Libertinus Sans and Kalam (SIL OFL).
 
 The code is [GPL-3.0-or-later](LICENSE).

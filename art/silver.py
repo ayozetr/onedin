@@ -22,8 +22,8 @@ KEYS = {
     "sel": "M298 415L353 431L305 482L254 466Q252 463 256 460Z",
     "prev": "M262 344A97 97 0 0 0 438 344Q350 374 262 344Z",
     "next": "M262 262A97 97 0 0 1 438 262Q350 232 262 262Z",
-    "louder": "M228 160L270 205Q246 232 240 270L142 270Q160 205 228 160Z",
-    "quieter": "M142 290L240 300Q246 370 300 405L243 435L212 444Q150 390 142 290Z",
+    "louder": "M228 160L270 205Q246 232 240 281L142 281Q160 205 228 160Z",
+    "quieter": "M142 281L240 281Q246 370 300 405L243 435L212 444Q150 390 142 290Z",
     "ta": "M1757 200L1754 251Q1700 253 1656 228Q1652 224 1656 220Q1690 198 1757 200Z",
     "af": "M1756 326L1753 377Q1700 379 1652 354Q1648 350 1652 346Q1690 322 1756 326Z",
     "eject": "M1645 120H1752Q1758 121 1758 128V158Q1757 162 1750 162H1660Q1655 162 1653 156Z",
@@ -160,6 +160,10 @@ def main():
     save("lit", rgb, total)
 
     hot = drawn("".join(f'<path d="{p}"/>' for p in KEYS.values()), 1.4)
+    # The two halves of the volume key fade into each other.
+    yy, xx = np.mgrid[0:H, 0:W]
+    rocker = (xx < 262) & (yy < 440)
+    hot = np.where(rocker, hot * np.where(yy < 281, step(281.0 - yy, 0, 45), step(yy - 281.0, 0, 45)), hot)
     save("hot", face * 1.25 + 40, hot)
     whole = mix(off, rgb, total)
     Image.fromarray(np.dstack([whole, edge * 255]).round().clip(0, 255).astype("uint8"), "RGBA").resize((480, round(480 * H / W)), Image.LANCZOS).save(OUT / "thumb.png", optimize=True)

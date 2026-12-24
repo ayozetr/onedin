@@ -31,7 +31,9 @@ jobs:
           cache-on-failure: true
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: dbus-run-session -- cargo test --locked --no-fail-fast
+      # Worth knowing even when the style check fails.
+      - if: ${{ !cancelled() }}
+        run: dbus-run-session -- cargo test --locked --no-fail-fast
 
   # On pull requests only with the "appimage" label.
   appimage:

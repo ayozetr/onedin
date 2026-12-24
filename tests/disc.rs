@@ -37,13 +37,13 @@ impl Fake {
 
 impl Frames for Fake {
     fn read(&mut self, lba: i32, buffer: &mut [u8]) -> io::Result<()> {
-        for (n, frame) in buffer.chunks_exact_mut(FRAME_BYTES).enumerate() {
+        for (n, frame) in buffer.as_chunks_mut::<FRAME_BYTES>().0.iter_mut().enumerate() {
             let at = lba + n as i32;
             if self.bad.contains(&at) && self.failed.load(Relaxed) < self.heals {
                 self.failed.fetch_add(1, Relaxed);
                 return Err(io::Error::from_raw_os_error(self.error));
             }
-            for sample in frame.chunks_exact_mut(2) {
+            for sample in frame.as_chunks_mut::<2>().0 {
                 sample.copy_from_slice(&(at as i16).to_le_bytes());
             }
         }

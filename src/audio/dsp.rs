@@ -45,7 +45,7 @@ impl Dsp {
             self.old = Some((std::mem::replace(&mut self.chain, new), 1.0));
         }
         let step = 1.0 / (RAMP_SECS * self.rate);
-        for frame in frames.chunks_exact_mut(CHANNELS) {
+        for frame in frames.as_chunks_mut::<CHANNELS>().0 {
             let input = [frame[0], frame[1]];
             let mut wet = self.chain.run(input);
             if let Some((old, left)) = &mut self.old {

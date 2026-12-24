@@ -116,8 +116,8 @@ fn fetch(mut disc: impl Frames, from: i32, to: i32, blocks: &SyncSender<Vec<f32>
         if disc.read(at, bytes).is_err() && !frame_by_frame(&mut disc, at, bytes) {
             return;
         }
-        let sample = |b: &[u8]| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0;
-        if blocks.send(bytes.chunks_exact(2).map(sample).collect()).is_err() {
+        let sample = |b: &[u8; 2]| f32::from(i16::from_le_bytes(*b)) / 32768.0;
+        if blocks.send(bytes.as_chunks().0.iter().map(sample).collect()).is_err() {
             return;
         }
         at += count as i32;
@@ -126,7 +126,7 @@ fn fetch(mut disc: impl Frames, from: i32, to: i32, blocks: &SyncSender<Vec<f32>
 
 /// Saves what can be read around a scratch; the rest becomes silence. False if the disc is gone.
 fn frame_by_frame(disc: &mut impl Frames, at: i32, bytes: &mut [u8]) -> bool {
-    for (n, frame) in bytes.chunks_exact_mut(FRAME_BYTES).enumerate() {
+    for (n, frame) in bytes.as_chunks_mut::<FRAME_BYTES>().0.iter_mut().enumerate() {
         let mut result = disc.read(at + n as i32, frame);
         for _ in 1..TRIES {
             if result.is_ok() {

@@ -70,7 +70,7 @@ impl Mixer {
             (self.clicks, self.click_at) = (clicks, 0);
         }
         let gain = volume_gain(self.shared.volume.load(Relaxed) as u8);
-        for (frame, sample) in out.chunks_exact_mut(CHANNELS).zip(&self.click[self.click_at..]) {
+        for (frame, sample) in out.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&self.click[self.click_at..]) {
             frame.iter_mut().for_each(|s| *s = (*s + sample * gain).clamp(-1.0, 1.0));
         }
         self.click_at = (self.click_at + out.len() / CHANNELS).min(self.click.len());

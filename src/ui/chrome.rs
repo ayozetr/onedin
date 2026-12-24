@@ -79,7 +79,7 @@ impl Chrome {
             for (dy, dx) in (0..size).flat_map(|dy| (0..size).map(move |dx| (dy, dx))) {
                 // The mesh between the dots, once there is room for it.
                 let mesh = size >= 3 && (dx == size - 1 || dy == size - 1);
-                let [r, g, b] = if mesh { lit.map(|v| (u16::from(v) * 3 / 5) as u8) } else { lit };
+                let [r, g, b] = if mesh { lit.map(|v| (u16::from(v) * 3 / 4) as u8) } else { lit };
                 out[(i / w * size + dy) * w * size + i % w * size + dx] = Rgb8Pixel { r, g, b };
             }
         }
@@ -121,7 +121,7 @@ impl Chrome {
             page.disc(self.spin);
         } else {
             for (i, level) in self.levels.into_iter().enumerate() {
-                page.bar(8 + i * 7, 6, (30, 55), level);
+                page.bar(8 + i * 7, 6, (30, 55), level, false);
             }
         }
         if let Some(n) = display.number {
@@ -140,7 +140,7 @@ impl Chrome {
         page.text(&time(display.elapsed), 206, 1, (1, 1), (204, 240));
         page.text(&clock(display), 206, 9, (1, 1), (204, 240));
         for (i, level) in self.levels.into_iter().enumerate() {
-            page.bar(5 + i * 29, 27, (18, 63), level);
+            page.bar(5 + i * 29, 27, (18, 63), level, true);
         }
     }
 
@@ -249,12 +249,13 @@ impl Page {
         self.text(s, x + (long + GAP) as i32, y, size, area);
     }
 
-    /// A band of the spectrum, in steps, brighter towards the top.
-    fn bar(&mut self, x: usize, w: usize, (top, bottom): (usize, usize), level: f32) {
+    /// A band of the spectrum, in steps, brighter towards the top; `whole` shows the unlit steps, too.
+    fn bar(&mut self, x: usize, w: usize, (top, bottom): (usize, usize), level: f32, whole: bool) {
         let steps = (bottom - top) / 3;
-        let lit = (level * steps as f32).round() as usize;
-        self.fill((x - 1, x + w + 1), (top, bottom), DARK);
-        for n in 0..steps {
+        // The lowest step stays, so that a silent spectrum is still one.
+        let lit = ((level * steps as f32).round() as usize).max(1);
+        for n in 0..if whole { steps } else { lit } {
+            self.fill((x - 1, x + w + 1), (bottom - 3 * n - 3, bottom - 3 * n + 1), DARK);
             let tone = if n < lit { 120 + (115 * n / steps) as u8 } else { 34 };
             self.fill((x, x + w), (bottom - 3 * n - 2, bottom - 3 * n), tone);
         }

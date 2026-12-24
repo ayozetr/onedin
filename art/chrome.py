@@ -43,15 +43,15 @@ def pictures():
     # The sea under a low moon.
     horizon = 30
     v = .03 + .3 * (yy / horizon).clip(0, 1) ** 2.2
-    moon = np.hypot(xx - 150, (yy - 21) * 1.05)
-    v = np.maximum(v, .95 * (moon < 12)) + .22 * np.exp(-((moon - 12).clip(0) / 9))
+    moon = np.hypot(xx - 128, (yy - 19) * 1.05)
+    v = np.maximum(v, .95 * (moon < 10.5)) + .22 * np.exp(-((moon - 10.5).clip(0) / 9))
     for x0, w, h in ((20, 46, 9), (52, 30, 5), (205, 40, 11), (232, 26, 7)):
         hill = horizon - h * np.cos(((xx - x0) / w).clip(-1, 1) * np.pi / 2) ** .8
         v[(yy >= hill) & (np.abs(xx - x0) < w)] = .1
     sea = yy >= horizon
     far = ((yy - horizon) / (ROWS - horizon)).clip(0, 1)
     wave = np.sin(yy * (2.6 - 1.4 * far) + 2.2 * np.sin(xx * .045 + yy * .8) + xx * .03)
-    glint = np.exp(-((xx - 150) / (9 + 46 * far)) ** 2)
+    glint = np.exp(-((xx - 128) / (9 + 46 * far)) ** 2)
     v[sea] = (.34 - .17 * far + .07 * wave + glint * (.34 + .3 * wave))[sea]
     finish("sea", v)
 

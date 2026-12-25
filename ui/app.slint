@@ -50,6 +50,10 @@ export component App inherits Window {
     in property <string> night-hint;
     in property <string> day-hint;
     callback turn-hour();
+    /// The hazard lights are on, and at this moment they are lit.
+    in-out property <bool> hazard;
+    in property <bool> hazard-lit;
+    in property <string> hazard-hint;
     // 0 by day, 1 by night.
     property <float> dusk: root.night ? 1 : 0;
     animate dusk { duration: root.sunset; easing: ease-in-out; }
@@ -135,6 +139,7 @@ export component App inherits Window {
             v: root.v; empty: !root.fitted; busy: root.changing; hint: root.change-hint;
             dusk: root.dusk; hour-hint: root.night ? root.day-hint : root.night-hint;
             glow: root.model == 0 || root.model == 5 ? #ff2a20 : root.model == 4 ? #ff8a30 : #3d8dff; glow-light: root.fitted ? root.light : 0;
+            hazard <=> root.hazard; hazard-lit: root.hazard-lit; hazard-hint: root.hazard-hint;
             turn-hour => { root.turn-hour(); }
             pick => { root.pick(); }
         }

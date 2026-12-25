@@ -1,3 +1,4 @@
+use super::blinker::HALF;
 use super::{AudioError, AudioEvent, BANDS, CHANNELS, Feeder, Listener, Mixer, Shared};
 use crate::core::{Eq3, Graphic};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -88,6 +89,14 @@ impl Engine {
         self.shared.click();
     }
 
+    pub fn set_hazard(&self, on: bool, volume: u8) {
+        self.shared.set_hazard(on, volume);
+    }
+
+    pub fn hazard_lit(&self) -> bool {
+        self.shared.hazard_lit()
+    }
+
     /// Whether the levels and the spectrum also follow what the Spotify app plays.
     pub fn listen_to_spotify(&self, on: bool) {
         let mut listener = self.listener.lock().expect("no panics while holding it");
@@ -137,7 +146,7 @@ impl Output {
     /// Lets the sound card rest while there is nothing to hear, and wakes it.
     fn rest(&mut self, shared: &Shared) {
         let clicks = shared.clicks.load(Relaxed);
-        if shared.playing.load(Relaxed) || clicks != self.clicks {
+        if shared.playing.load(Relaxed) || shared.hazard.load(Relaxed) || clicks != self.clicks {
             (self.clicks, self.heard) = (clicks, Instant::now());
             if self.resting {
                 match self.stream.play() {
@@ -200,6 +209,7 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
 
 fn run(shared: &Arc<Shared>, inbox: &Receiver<Order>, mut on_event: impl FnMut(u64, AudioEvent)) {
     let mut session = 0;
+    let begun = Instant::now();
     let mut output: Option<Output> = None;
     let mut retry_at = Instant::now();
     // Survives losing the device: what to resume, and what follows it.
@@ -250,6 +260,8 @@ fn run(shared: &Arc<Shared>, inbox: &Receiver<Order>, mut on_event: impl FnMut(u
             None => {}
         }
         let Some(o) = &mut output else {
+            // Nobody hears the hazard lights, but they blink.
+            shared.lit.store(begun.elapsed().as_millis() / HALF.as_millis() % 2 == 0, Relaxed);
             busy = false;
             continue;
         };

@@ -839,6 +839,10 @@ fn meter(
         let display = shown.lock().expect("no panics while holding it").clone();
         let live = display.as_ref().is_some_and(|d| d.on);
         let meters_show = !shape.is_philips() && !shape.is_sony();
+        let app = weak.unwrap();
+        // The car's own lights: they need no radio.
+        engine.set_hazard(app.get_hazard() && app.get_dashboard(), display.as_ref().map_or(0, |d| d.volume));
+        app.set_hazard_lit(engine.hazard_lit());
         engine.listen_to_spotify(live && meters_show && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
         let (then, drawn) = &mut *last.borrow_mut();
         let passed = then.elapsed();
@@ -846,7 +850,6 @@ fn meter(
         let (peaks, bands) = (engine.take_levels(), engine.take_bands());
         let mut meters = meters.borrow_mut();
         let levels = [0, 1].map(|i| meters[i].update(if live { peaks[i] } else { 0.0 }, passed.as_secs_f32()));
-        let app = weak.unwrap();
         // A dot's width in pixels, for a display that takes this share of the faceplate, and that 70 % of the dashboard.
         let dot = |share: f32, dots: usize| {
             let share = if app.get_dashboard() { share * 0.697 } else { share };
@@ -1332,6 +1335,7 @@ fn help(app: &App, model: Model) {
     app.set_no_radio(if spanish { "Sin reproductor" } else { "No radio" }.into());
     app.set_night_hint(if spanish { "Noche" } else { "Night" }.into());
     app.set_day_hint(if spanish { "Día" } else { "Day" }.into());
+    app.set_hazard_hint(if spanish { "Luces de emergencia" } else { "Hazard lights" }.into());
     app.set_change_hint(if spanish { "Cambiar radio" } else { "Change radio" }.into());
     app.set_help_title(title.into());
     app.set_help_foot(foot.into());

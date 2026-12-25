@@ -45,6 +45,7 @@ DEFS = "".join([
     grad("keyDown", [(0, "#4a4d52"), (.8, "#36383c"), (1, "#222326")]),
     grad("silver", [(0, "#55585c"), (.3, "#8b8f94"), (.7, "#c3c7cb"), (1, "#7b7f84")]),
     grad("handle", [(0, "#2a2c2f"), (.09, "#8b9095"), (.16, "#4a4d51"), (.2, "#6f7479"), (.34, "#54585c"), (.62, "#3a3d41"), (.88, "#26282b"), (1, "#0e0f10")], 0, 0, 1, 0),
+    radial("lamp", [(0, "#ff9a86"), (.45, "#ff4a3c"), (1, "#f0202a")], cy=.66, r=.6),
     grad("hazard", [(0, "#f2384a"), (.55, "#dc1f33"), (1, "#b01226")]),
     grad("gloss", [(0, "#5f6a75"), (.06, "#1b1e22"), (.5, "#08090a"), (.94, "#0c0d0e"), (1, "#3c4046")]),
     grad("hole", [(0, "#020202"), (.25, "#0a0a0b"), (1, "#040405")]),
@@ -143,6 +144,15 @@ def hazard(cx=700, y=352):
     printed(mark(1), 3.6); printed(mark(.42), 3)
     return (f'<path d="{tri(-5, 16)}" fill="#000" opacity=".7" filter="url(#b2)"/><path d="{tri(0, 15)}" fill="#090909"/><g id="hazard"><path d="{tri(5, 13)}" fill="url(#hazard)"/>'
             f'<path d="{tri(8, 12)}" fill="none" stroke="#ff8d98" stroke-width="2.4" opacity=".65"/><path d="{mark(1)}" fill="none" stroke="#ffd9dc" stroke-width="3.6"/><path d="{mark(.42)}" fill="none" stroke="#ffd9dc" stroke-width="3"/></g>')
+
+def hazard_lit(cx=700, y=352):
+    """The button with its lamp on, to lay over the other one."""
+    tri = lambda g, r: rpoly([(cx, y + g * 1.9), (cx + 84 - g * 1.65, y + 148 - g), (cx - 84 + g * 1.65, y + 148 - g)], r)
+    mark = lambda k: rpoly([(cx, y + 101 - 26 * k), (cx + 25 * k, y + 101 + 17 * k), (cx - 25 * k, y + 101 + 17 * k)], 2)
+    line = lambda ink, w, extra="": "".join(f'<path d="{mark(k)}" fill="none" stroke="{ink}" stroke-width="{w}" {extra}/>' for k in (1, .42))
+    return (f'<path d="{tri(5, 13)}" fill="{HALO}" opacity=".5" filter="url(#b14)"/><path d="{tri(5, 13)}" fill="url(#lamp)"/>'
+            f'<path d="{tri(8, 12)}" fill="none" stroke="#ffc2b8" stroke-width="2.4" opacity=".8"/>'
+            + line("#fff", 9, 'opacity=".7" filter="url(#b6)"') + line("#fff8f4", 4))
 
 def panel():
     bezel = rpoly([(172, 588), (1228, 588), (1226, 1002), (174, 1002)], 34)
@@ -280,7 +290,7 @@ def main(out):
     """One drawing per hour, and the lights."""
     LIGHTS.clear()
     body = surface() + grain() + vent(360) + vent(1040) + hazard() + lower() + panel() + climate() + slot()
-    drawings = {f"dash{hour}": body + shade for hour, shade in HOURS.items()} | {"lights": "".join(LIGHTS)}
+    drawings = {f"dash{hour}": body + shade for hour, shade in HOURS.items()} | {"lights": "".join(LIGHTS), "hazard": hazard_lit()}
     for name, drawing in drawings.items():
         (Path(out) / f"{name}.svg").write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}"><defs>{DEFS}</defs>{drawing}</svg>')
 
@@ -297,6 +307,8 @@ def assets():
                     run("magick", t / "lights.png", "-resize", size, "-strip", "-define", "png:compression-level=9", ui / "dash" / f"lights{end}.png")
                 else:
                     run("magick", t / f"{name}.png", "-background", "black", "-flatten", "-resize", size, "-strip", "-sampling-factor", "4:4:4", "-quality", "92", ui / "dash" / f"{name}{end}.jpg")
+        run("rsvg-convert", t / "hazard.svg", "-o", t / "hazard.png")
+        run("magick", t / "hazard.png", "-crop", "280x250+560+300", "+repage", "-strip", "-define", "png:compression-level=9", ui / "dash" / "hazard.png")
         unlit_face = red.recolour(red.svg(red.face("Pioneer") + red.LCD_GLASS), red.unlit)
         for name, picture, width in (("off", unlit_face, 1120), ("thumb", red.svg(red.face("Pioneer") + red.lcd("PIONEER")), 480)):
             (t / "f.svg").write_text(picture)

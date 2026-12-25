@@ -483,3 +483,54 @@ fn the_click_is_heard_while_paused_and_follows_the_volume() {
     assert!((0.01..loud / 2.0).contains(&click(40)));
     assert_eq!(click(0), 0.0);
 }
+
+#[test]
+fn the_hazard_lights_tick_evenly_over_the_music() {
+    let half = 19_200;
+    for block in [512, 1000] {
+        let mut rig = Rig::new();
+        rig.shared.set_playing(false);
+        rig.shared.set_hazard(true, 62);
+        let (mut out, mut lit) = (vec![], vec![]);
+        let mut piece = vec![0f32; block * CHANNELS];
+        while out.len() < half * CHANNELS * 6 {
+            rig.mixer.render(&mut piece);
+            lit.extend(vec![rig.shared.hazard_lit(); block]);
+            out.extend_from_slice(&piece);
+        }
+        let mono: Vec<f32> = out.iter().step_by(CHANNELS).copied().collect();
+        assert!(mono[..half / 4].iter().any(|s| s.abs() > 0.4));
+        assert!(mono[half / 2..half].iter().all(|s| *s == 0.0));
+        assert!(mono[..half] != mono[half..2 * half], "on and off sound different");
+        assert!(mono[..2 * half] == mono[2 * half..4 * half], "every round is the same");
+        assert!(lit[half / 2] && !lit[half * 3 / 2] && lit[half * 5 / 2]);
+        // Off, it ends the click that has begun and starts no other.
+        rig.shared.set_hazard(false, 62);
+        let mut rest = vec![0f32; half * 4 * CHANNELS];
+        rig.mixer.render(&mut rest);
+        assert!(rest[half * CHANNELS..].iter().all(|s| *s == 0.0));
+        assert!(!rig.shared.hazard_lit());
+    }
+    // It adds to the music, and stays audible when the radio is turned down.
+    let peak = |volume| {
+        let mut rig = Rig::new();
+        rig.shared.set_playing(false);
+        rig.shared.set_hazard(true, volume);
+        let mut out = vec![0f32; half * 2 * CHANNELS];
+        rig.mixer.render(&mut out);
+        out.iter().fold(0f32, |m, s| m.max(s.abs()))
+    };
+    assert!(peak(62) > peak(40) && peak(40) > peak(0) && peak(0) > 0.01);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.wav");
+    wav(&path, 48_000, 2, &to_i16(&sine(300.0, 48_000, 2.0, 0.2)));
+    let mix = |on| {
+        let mut rig = Rig::new();
+        rig.shared.set_hazard(on, 40);
+        rig.feeder.play(&path, Duration::ZERO).unwrap();
+        rig.render(48_000)
+    };
+    let (alone, both) = (mix(false), mix(true));
+    let added = alone.iter().zip(&both).map(|(a, b)| (b - a).abs()).fold(0f32, f32::max);
+    assert!((added - peak(40)).abs() < 0.001, "{added}");
+}

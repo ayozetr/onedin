@@ -29,20 +29,9 @@ applications menu, run `packaging/install.sh OneDIN-x86_64.AppImage`.
 
 - [Controls](docs/controls.md)
 - [Technical notes and building](docs/technical.md)
+- [Credits](docs/credits.md)
 
-## Credits
+## License
 
-The Pioneer name and logo, the photograph of the DEH-P7600MP and its animations
-belong to Pioneer. The Panasonic name and logo belong to Panasonic. OneDIN is a
-fan project, not affiliated with these companies, with Sony or with Philips.
-
-Inspired by [Carozerra](https://github.com/youxufkhan/carozerra), which worked
-out the format of the animations. The Philips DC480 is drawn after
-[a photograph by Vogler](https://commons.wikimedia.org/wiki/File:Philips_DC480_car_stereo.jpg)
-([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)). Fonts:
-Michroma, Barlow Condensed, Open Sans, Liberation Sans, Liberation Serif,
-Libertinus Sans and Kalam (SIL OFL). WMA and Opus are played by
-[karbon-audio](https://crates.io/crates/karbon-audio) (MIT or Apache-2.0, its
-WMA part LGPL-2.1-or-later).
-
-The code is [GPL-3.0-or-later](LICENSE).
+[GPL-3.0-or-later](LICENSE). OneDIN is a fan project, not affiliated with the
+brands it shows.

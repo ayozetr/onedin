@@ -55,9 +55,15 @@ jobs:
       - run: cargo build --locked --release
       - name: Package
         run: |
-          curl -fsSLo "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x "$RUNNER_TEMP/appimagetool"
-          packaging/appimage.sh target/release/onedin "$RUNNER_TEMP/appimagetool" OneDIN-x86_64.AppImage
+          tool=$RUNNER_TEMP/appimagetool runtime=$RUNNER_TEMP/runtime
+          curl -fsSLo "$tool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSLo "$runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          sha256sum -c <<EOF
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $runtime
+          EOF
+          chmod +x "$tool"
+          packaging/appimage.sh target/release/onedin "$tool" "$runtime" OneDIN-x86_64.AppImage
       - uses: actions/upload-artifact@v7
         with:
           name: OneDIN-x86_64

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: packaging/appimage.sh BINARY APPIMAGETOOL OUTPUT
+# Usage: packaging/appimage.sh BINARY APPIMAGETOOL RUNTIME OUTPUT
 # The result needs a system at least as recent as the one that built BINARY.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -13,4 +13,4 @@ install -Dm644 "$here/../LICENSE" "$dir/usr/share/licenses/onedin/LICENSE"
 ln -s usr/share/applications/onedin.desktop "$dir/onedin.desktop"
 ln -s usr/share/icons/hicolor/scalable/apps/onedin.svg "$dir/onedin.svg"
 ln -s usr/bin/onedin "$dir/AppRun"
-ARCH=x86_64 "$2" --appimage-extract-and-run "$dir" "$3"
+ARCH=x86_64 "$2" --appimage-extract-and-run --runtime-file "$3" "$dir" "$4"

@@ -15,7 +15,7 @@ const BUFFER_MS: usize = 200;
 const POLL: Duration = Duration::from_millis(15);
 const RETRY: Duration = Duration::from_secs(1);
 /// Silence before the sound card may rest.
-const REST: Duration = Duration::from_secs(3);
+const REST: Duration = Duration::from_secs(10);
 
 enum Order {
     Play(u64, PathBuf, Duration),
@@ -89,8 +89,13 @@ impl Engine {
         self.shared.click();
     }
 
-    pub fn set_hazard(&self, on: bool, volume: u8) {
-        self.shared.set_hazard(on, volume);
+    pub fn set_hazard(&self, on: bool) {
+        self.shared.set_hazard(on);
+    }
+
+    /// Has the sound card ready for a click that comes soon.
+    pub fn wake(&self) {
+        self.shared.wake();
     }
 
     pub fn hazard_lit(&self) -> bool {
@@ -139,15 +144,16 @@ struct Output {
     resting: bool,
     /// When there last was something to hear.
     heard: Instant,
-    clicks: u32,
+    /// Clicks and wakes so far.
+    calls: u32,
 }
 
 impl Output {
     /// Lets the sound card rest while there is nothing to hear, and wakes it.
     fn rest(&mut self, shared: &Shared) {
-        let clicks = shared.clicks.load(Relaxed);
-        if shared.playing.load(Relaxed) || shared.hazard.load(Relaxed) || clicks != self.clicks {
-            (self.clicks, self.heard) = (clicks, Instant::now());
+        let calls = shared.calls();
+        if shared.playing.load(Relaxed) || shared.hazard.load(Relaxed) || calls != self.calls {
+            (self.calls, self.heard) = (calls, Instant::now());
             if self.resting {
                 match self.stream.play() {
                     Ok(()) => self.resting = false,
@@ -177,7 +183,7 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
     // A new ring starts empty, so there is nothing for the mixer to flush.
     shared.flushed.store(shared.flush.load(Relaxed), Relaxed);
     shared.played.store(0, Relaxed);
-    let clicks = shared.clicks.load(Relaxed);
+    let calls = shared.calls();
     let mut mixer = Mixer::new(shared.clone(), rx, rate);
     let broken = Arc::new(AtomicBool::new(false));
     let flag = broken.clone();
@@ -203,7 +209,7 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
         stream,
         resting: false,
         heard: Instant::now(),
-        clicks,
+        calls,
     })
 }
 

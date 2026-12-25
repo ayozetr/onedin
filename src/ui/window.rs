@@ -774,6 +774,7 @@ fn faces(app: &App, tx: &Sender<Message>, engine: Arc<Engine>, shape: &Rc<Shape>
             return;
         }
         app.set_changing(true);
+        engine.wake();
         let (tx, engine, shape) = (tx.clone(), engine.clone(), shape.clone());
         let list: VecDeque<_> = steps(model.replace(wanted), wanted).into();
         perform(app.as_weak(), list, move |app: &App, step| act(app, step, &tx, &engine, &shape));
@@ -841,7 +842,7 @@ fn meter(
         let meters_show = !shape.is_philips() && !shape.is_sony();
         let app = weak.unwrap();
         // The car's own lights: they need no radio.
-        engine.set_hazard(app.get_hazard() && app.get_dashboard(), display.as_ref().map_or(0, |d| d.volume));
+        engine.set_hazard(app.get_hazard() && app.get_dashboard());
         app.set_hazard_lit(engine.hazard_lit());
         engine.listen_to_spotify(live && meters_show && display.as_ref().is_some_and(|d| d.source == Source::Spotify));
         let (then, drawn) = &mut *last.borrow_mut();

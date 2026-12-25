@@ -1,6 +1,9 @@
-use super::{Blinker, CHANNELS, Dsp, Shared, Spectrum, volume_gain};
+use super::{Blinker, CAR_GAIN, CHANNELS, Dsp, Shared, Spectrum, volume_gain};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
+
+/// As loud as the hazard lights.
+const CLICK_PEAK: f32 = 0.65;
 
 /// The audio callback's half. Never allocates, locks or waits.
 pub struct Mixer {
@@ -22,7 +25,7 @@ fn click(rate: u32) -> Vec<f32> {
         if t < 0.0 { 0.0 } else { (std::f32::consts::TAU * freq * t).sin() * (-t / decay).exp() }
     };
     let mut noise = 0x2545_f491_u32;
-    (0..rate / 6)
+    let mut sound: Vec<f32> = (0..rate / 6)
         .map(|i| {
             noise ^= noise << 13;
             noise ^= noise >> 17;
@@ -34,7 +37,10 @@ fn click(rate: u32) -> Vec<f32> {
             let scrape = if b < 0.0 { 0.0 } else { hiss * (-b / 0.003).exp() * 0.14 };
             tick + knock + scrape
         })
-        .collect()
+        .collect();
+    let peak = sound.iter().fold(0f32, |m, s| m.max(s.abs()));
+    sound.iter_mut().for_each(|s| *s *= CLICK_PEAK / peak);
+    sound
 }
 
 impl Mixer {
@@ -77,13 +83,11 @@ impl Mixer {
         if clicks != self.clicks {
             (self.clicks, self.click_at) = (clicks, 0);
         }
-        let gain = volume_gain(self.shared.volume.load(Relaxed) as u8);
         for (frame, sample) in out.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&self.click[self.click_at..]) {
-            frame.iter_mut().for_each(|s| *s = (*s + sample * gain).clamp(-1.0, 1.0));
+            frame.iter_mut().for_each(|s| *s = (*s + sample * CAR_GAIN).clamp(-1.0, 1.0));
         }
         self.click_at = (self.click_at + out.len() / CHANNELS).min(self.click.len());
-        let hazard = (self.shared.hazard.load(Relaxed), self.shared.hazard_volume.load(Relaxed) as u8);
-        self.shared.lit.store(self.blinker.render(hazard.0, hazard.1, out), Relaxed);
+        self.shared.lit.store(self.blinker.render(self.shared.hazard.load(Relaxed), out), Relaxed);
         if flushing && (silent || self.dsp.gain() == 0.0 || self.ring.is_empty()) {
             if let Ok(rest) = self.ring.read_chunk(self.ring.slots()) {
                 rest.commit_all();

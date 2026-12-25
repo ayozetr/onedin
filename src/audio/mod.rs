@@ -27,6 +27,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 pub const CHANNELS: usize = 2;
 /// How many parts a spectrum has.
 pub const BANDS: usize = 8;
+/// The car's own sounds are always this loud, whatever the radio does.
+const CAR_GAIN: f32 = 0.08;
 
 /// Values both halves can read without waiting for each other.
 pub struct Shared {
@@ -43,8 +45,9 @@ pub struct Shared {
     bands: [AtomicU32; BANDS],
     /// Counts the clicks asked for.
     clicks: AtomicU32,
+    /// Counts the calls to `wake`.
+    wakes: AtomicU32,
     hazard: AtomicBool,
-    hazard_volume: AtomicU32,
     /// The hazard lamp is lit at this moment.
     lit: AtomicBool,
 }
@@ -62,8 +65,8 @@ impl Default for Shared {
             levels: Default::default(),
             bands: Default::default(),
             clicks: AtomicU32::new(0),
+            wakes: AtomicU32::new(0),
             hazard: AtomicBool::new(false),
-            hazard_volume: AtomicU32::new(0),
             lit: AtomicBool::new(false),
         }
     }
@@ -94,9 +97,17 @@ impl Shared {
     }
 
     /// The hazard lights, heard over whatever plays.
-    pub fn set_hazard(&self, on: bool, volume: u8) {
-        self.hazard_volume.store(volume.into(), Relaxed);
+    pub fn set_hazard(&self, on: bool) {
         self.hazard.store(on, Relaxed);
+    }
+
+    fn calls(&self) -> u32 {
+        self.clicks.load(Relaxed).wrapping_add(self.wakes.load(Relaxed))
+    }
+
+    /// Has the sound card ready for a sound that comes soon.
+    pub fn wake(&self) {
+        self.wakes.fetch_add(1, Relaxed);
     }
 
     pub fn hazard_lit(&self) -> bool {

@@ -1,5 +1,5 @@
 //! The sound of a car's indicators.
-use super::{CHANNELS, MAX_VOLUME, Resample, volume_gain};
+use super::{CAR_GAIN, CHANNELS, Resample};
 use std::time::Duration;
 
 /// Two clicks of the same length, one after the other: the lamp goes on, the lamp goes off.
@@ -8,8 +8,6 @@ const HEADER: usize = 44;
 const SOUND_RATE: u32 = 44_100;
 /// From one click to the other.
 pub const HALF: Duration = Duration::from_millis(400);
-/// It is heard at least as loud as the music at this volume.
-const QUIETEST: u8 = 30;
 
 /// Repeats the two clicks for as long as the hazard lights are on.
 pub struct Blinker {
@@ -36,8 +34,7 @@ impl Blinker {
     }
 
     /// Adds it to `out`. Returns whether the lamp is lit.
-    pub fn render(&mut self, on: bool, volume: u8, out: &mut [f32]) -> bool {
-        let gain = volume_gain(volume.clamp(QUIETEST, MAX_VOLUME));
+    pub fn render(&mut self, on: bool, out: &mut [f32]) -> bool {
         for frame in out.as_chunks_mut::<CHANNELS>().0 {
             let at = match self.at {
                 // Switched off, a click that has begun is still heard whole.
@@ -49,7 +46,7 @@ impl Blinker {
                 }
             };
             if let Some(sample) = self.clicks[at / self.half].get(at % self.half) {
-                frame.iter_mut().for_each(|s| *s = (*s + sample * gain).clamp(-1.0, 1.0));
+                frame.iter_mut().for_each(|s| *s = (*s + sample * CAR_GAIN).clamp(-1.0, 1.0));
             }
             self.at = Some((at + 1) % (2 * self.half));
         }

@@ -624,6 +624,8 @@ fn the_tape_stops_when_it_comes_out() {
     // On CD the tape is the disc.
     r.handle(Input::Drive(DISC));
     assert_eq!(r.handle(Press(Tape)), vec![Command::Eject]);
+    assert_eq!(r.display().line, "EJECT");
+    assert_ne!(r.display().written, "EJECT", "nobody writes that on a tape");
 }
 
 #[test]

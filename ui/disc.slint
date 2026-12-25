@@ -45,6 +45,15 @@ export component DiscChange inherits Rectangle {
                 source: root.picture;
             }
             Rectangle { width: 100%; height: 100%; background: #05070c; opacity: max(root.gloom, 0.45 * root.open); }
+            // Lying down, its far end is the darkest.
+            Rectangle { width: 100%; height: 100%; background: @linear-gradient(180deg, #000000d0, #00000000 70%); opacity: root.open; }
+        }
+        // It keeps the light from the foot of what is behind.
+        Rectangle {
+            property <length> edge: parent.height * 0.80 * root.open;
+            y: self.edge - self.height; width: 100%; height: 46 * root.u;
+            background: @linear-gradient(180deg, #00000000, #000000b0);
+            opacity: root.open;
         }
     }
 
@@ -53,18 +62,42 @@ export component DiscChange inherits Rectangle {
     property <float> centre: root.model != 0 ? 924 : 660;
     property <float> wide: root.model != 0 ? 1218 : 923;
     property <float> deep: root.wide * 376 / 1218;
-    property <float> zoom: 1.22 - 0.22 * root.near;
+    property <float> zoom: 1.24 - 0.24 * root.near;
+    // It comes from below the radio, where the hand is.
+    property <float> away: 470 * (1 - root.near);
+    // How much of it is beyond the slot.
+    property <float> gone: (root.deep + 6) * root.through - 4;
     Rectangle {
-        x: -400 * root.u; y: root.slot-y * root.u; width: 2700 * root.u; height: 900 * root.u;
+        x: -400 * root.u; y: root.slot-y * root.u; width: 2700 * root.u; height: 1100 * root.u;
         clip: true;
         visible: root.near > 0 && root.through < 1;
-        opacity: min(1, root.near * 2.2);
+        opacity: min(1, root.near * 6);
+        // Its shadow falls lower the further it is from the radio.
+        Image {
+            width: root.wide * root.zoom * 340 / 304 * root.u; height: root.deep * root.zoom * 120 / 88 * root.u;
+            x: (400 + root.centre) * root.u - self.width / 2;
+            y: disc.y + (disc.height - self.height) / 2 + (34 + 40 * (1 - root.near)) * root.u;
+            image-fit: fill; source: @image-url("disc/shadow.png");
+            opacity: 0.62 * (1 - 0.6 * root.through);
+        }
         disc := Image {
             width: root.wide * root.zoom * root.u; height: root.deep * root.zoom * root.u;
             x: (400 + root.centre) * root.u - self.width / 2;
-            y: (170 * (1 - root.near) + 4 - (root.deep + 6) * root.through) * root.u;
+            y: (root.away - root.gone) * root.u;
             source: @image-url("disc/disc.png");
         }
+        // The light runs over it as it moves.
+        Image {
+            x: disc.x; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/near.png");
+            opacity: root.near * 0.45 + root.through * 0.55;
+        }
         Shade { x: disc.x; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); gloom: root.gloom * 0.7; }
+        // The slot's lip leaves it in the dark where it goes in, the more the nearer.
+        for tall in [3, 6, 10, 15, 21, 28]: Rectangle {
+            x: disc.x; y: 0; width: disc.width; height: tall * root.u;
+            clip: true;
+            visible: root.gone > 0;
+            Image { x: 0; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); colorize: #000000; opacity: 0.27; }
+        }
     }
 }

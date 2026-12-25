@@ -17,33 +17,46 @@ component Tape inherits Rectangle {
 
     property <float> held: 1 - min(1, root.way);
     property <float> deep: max(0, root.way - 1);
+    // It slides in first, and then drops onto the spindles.
+    property <float> slid: min(1, root.deep / 0.72);
+    property <float> dropped: max(0, (root.deep - 0.72) / 0.28);
     // One unit of the tape itself, whose end is 640x104.
-    property <length> t: (1.06 - 0.11 * root.deep + 0.42 * root.held) * root.u;
-    property <length> top: (137 - 26 * root.deep + 250 * root.held) * root.u;
-    property <length> depth: (80 - 52 * root.deep + 70 * root.held) * root.u;
+    property <length> t: (1.06 - 0.11 * root.slid + 0.36 * root.held) * root.u;
+    property <length> top: (137 - 34 * root.slid + 9 * root.dropped * root.dropped + 610 * root.held) * root.u;
+    property <length> depth: (84 - 52 * root.slid - 5 * root.dropped + 70 * root.held) * root.u;
     visible: root.way > 0;
-    opacity: 1 - max(0, root.held - 0.35) / 0.65;
+    opacity: 1 - max(0, root.held - 0.92) / 0.08;
 
-    Image {
+    // Its shadow, on whatever is below.
+    Rectangle {
+        x: end.x + 14 * root.t; y: root.top + 20 * root.t; width: end.width - 28 * root.t; height: 72 * root.t;
+        border-radius: 8 * root.t; background: #000000;
+        drop-shadow-color: #000000c0; drop-shadow-blur: (18 + 26 * root.held) * root.u; drop-shadow-offset-y: (20 - 8 * root.slid + 34 * root.held) * root.u;
+    }
+    side := Image {
         x: 1182 * root.u - self.width / 2; y: root.top - root.depth; width: 640 * root.t; height: root.depth + 1px;
         image-fit: fill; source: @image-url("philips/side.png");
     }
+    Image {
+        x: side.x; y: side.y; width: side.width; height: side.height;
+        image-fit: fill; source: @image-url("philips/stripes.png"); colorize: root.stripe;
+    }
     Shade {
-        x: 1182 * root.u - self.width / 2; y: root.top - root.depth; width: 640 * root.t; height: root.depth + 1px;
+        x: side.x; y: side.y; width: side.width; height: side.height;
         image-fit: fill; source: @image-url("philips/side.png"); gloom: max(root.gloom, 0.5 * root.deep);
     }
     end := Rectangle {
         x: 1182 * root.u - self.width / 2; y: root.top; width: 640 * root.t; height: 104 * root.t;
         Image { width: 100%; height: 100%; source: @image-url("philips/end.png"); }
-        Rectangle { x: 36 * root.t; y: 80 * root.t; width: 568 * root.t; height: 5 * root.t; background: root.stripe; }
+        Rectangle { x: 36 * root.t; y: 82 * root.t; width: 568 * root.t; height: 6 * root.t; background: root.stripe; }
         Text {
-            x: 50 * root.t; y: 10 * root.t; width: 540 * root.t; height: 72 * root.t;
+            x: 86 * root.t; y: 8 * root.t; width: 506 * root.t; height: 70 * root.t;
             horizontal-alignment: center; vertical-alignment: center;
             overflow: elide; wrap: no-wrap;
             text: root.label; color: #1d2440;
             font-family: "Kalam"; font-weight: 700;
             // Whoever wrote it made it fit.
-            font-size: clamp(540 / (0.54 * max(1, root.label.character-count)), 27, 50) * root.t;
+            font-size: clamp(506 / (0.54 * max(1, root.label.character-count)), 27, 50) * root.t;
         }
         Shade { width: 100%; height: 100%; source: @image-url("philips/end.png"); gloom: max(root.gloom * 0.7, 0.16 * root.deep); }
     }
@@ -98,6 +111,8 @@ export component PhilipsFace inherits Rectangle {
     in property <bool> tape-changing;
     in property <int> tape-source;
     in property <string> written;
+    /// What the tape has written on it, which stays when it comes out.
+    in property <string> label;
     callback key-down(string);
     callback key-up(string);
     callback wheel(float);
@@ -232,7 +247,7 @@ export component PhilipsFace inherits Rectangle {
     Tape {
         x: 0; y: 0; width: 100%; height: 100%;
         u: root.u; pose: root.tape-pose; travel: root.tape-travel; gloom: root.gloom;
-        label: root.written;
+        label: root.label;
         stripe: root.tape-source == 2 ? #2fae5c : root.tape-source == 1 ? #3f7fd0 : #ee7a2c;
     }
 }

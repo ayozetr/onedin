@@ -88,6 +88,7 @@ export component App inherits Window {
     animate disc-way { duration: root.disc-travel; }
     // The cassette radio's.
     in property <string> written;
+    in property <string> tape-label;
     in property <float> place;
     in property <[int]> gains: [0, 0, 0, 0, 0];
     in property <angle> tune-angle;
@@ -282,7 +283,7 @@ export component App inherits Window {
             y: root.dashboard ? 1072 * root.v : 0;
             u: root.dashboard ? 976 / 1848 * root.v : min(root.width / 1848, root.height / 562);
             light: root.light; gloom: root.gloom; down: root.down;
-            playing: root.playing; place: root.place; gains: root.gains; written: root.written;
+            playing: root.playing; place: root.place; gains: root.gains; written: root.written; label: root.tape-label;
             volume-angle: root.dial-angle; tune-angle: root.tune-angle;
             tape-pose: root.tape-pose; tape-travel: root.tape-travel; tape-source: root.tape-source;
             tape-changing: root.tape-changing;

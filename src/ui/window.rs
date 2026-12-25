@@ -362,6 +362,10 @@ fn tape(app: &App, display: &Display, shown: &Arc<Mutex<Option<Display>>>) {
     // What is written on a label stays there without power.
     if display.on {
         app.set_written(display.written.as_str().into());
+        // Nor does it change as the tape leaves.
+        if display.tape != Tape::Missing {
+            app.set_tape_label(display.written.as_str().into());
+        }
     }
 }
 

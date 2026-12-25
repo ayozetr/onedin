@@ -3,6 +3,7 @@ use super::types::*;
 use std::time::Duration;
 
 const OVERLAY: Duration = Duration::from_secs(2);
+const EJECTING: &str = "EJECT";
 const SEEK_EVERY: Duration = Duration::from_millis(250);
 const SEEK_SECS: i32 = 5;
 const MENU_TIMEOUT: Duration = Duration::from_secs(15);
@@ -248,7 +249,12 @@ impl Radio {
             on: self.on,
             text: scroll(&line, LCD_WIDTH, self.line_age),
             line,
-            written: if self.on { self.line(|s| s.trim().to_owned()) } else { String::new() },
+            written: match &self.overlay {
+                _ if !self.on => String::new(),
+                // Nobody writes that on a tape.
+                Some((message, _)) if message == EJECTING => self.beneath(|s| s.trim().to_owned()),
+                _ => self.line(|s| s.trim().to_owned()),
+            },
             busy: self.on && (self.overlay.is_some() || !matches!(self.mode, Mode::Normal)),
             title: lcd_text(&state.track.title),
             artist: lcd_text(&state.track.artist),
@@ -440,7 +446,7 @@ impl Radio {
             }
             Button::Eject => match self.drive {
                 Drive::Disc { .. } | Drive::Open => {
-                    self.show("EJECT");
+                    self.show(EJECTING);
                     vec![Command::Eject]
                 }
                 Drive::Empty if self.source == Source::Cd => vec![Command::Eject],
@@ -842,6 +848,11 @@ impl Radio {
         if let Some((message, _)) = &self.overlay {
             return message.clone();
         }
+        self.beneath(spell)
+    }
+
+    /// What it shows when no message covers it.
+    fn beneath(&self, spell: fn(&str) -> String) -> String {
         match &self.mode {
             Mode::Normal => {
                 let state = self.state(self.source);

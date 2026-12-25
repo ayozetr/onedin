@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Makes the cassette radio (Philips DC480): its unlit face, its lights, its keys pressed, the parts that move,
-and the tape. Units: a 1848x562 grid; the shapes are in philips_face.py."""
+and the tape. Units: a 1848x562 grid; the shapes are in philips_face.py and tape.py."""
 from pathlib import Path
 from scipy.ndimage import gaussian_filter
 import philips_face as f
+import tape
 from faceplate import Plate, over, step
 
 OUT = Path(__file__).parent.parent / "ui" / "philips"
@@ -28,8 +29,7 @@ def main():
     part("cap", f.cap(100, 100), (0, 0, 200, 200))
     part("slider", f.slider(40, 36), (0, 0, 80, 80))
     part("lines", f.lines(30), (0, 74, 60, 232))
-    part("end", f.tape_end(), (0, 0, *f.TAPE))
-    part("side", f.tape_side(), (0, 0, f.TAPE[0], 200))
+    tape.make(OUT)
 
     # In the hand and in the list of radios nothing moves, so there it is one picture.
     moving = "".join(f.lines(c) + f.slider(c, 154) for c in f.SLIDERS) + "".join(f.ring(*k) + f.cap(*k) for k in f.KNOBS)

@@ -32,8 +32,6 @@ DEFS = "".join([
     grad("pill", [(0, "#1c1c1b"), (.16, "#6b6b68"), (.32, "#b9b8b3"), (.46, "#4b4b49"), (.7, "#1a1a19"), (1, "#050505")]),
     '<radialGradient id="ball" cx=".42" cy=".3" r=".75"><stop offset="0" stop-color="#fbfaf6"/><stop offset=".13" stop-color="#a5a4a0"/><stop offset=".34" stop-color="#40403e"/><stop offset=".7" stop-color="#111"/><stop offset="1" stop-color="#030303"/></radialGradient>',
     '<radialGradient id="cap" cx=".4" cy=".42" r=".72"><stop offset="0" stop-color="#4d4c49"/><stop offset=".45" stop-color="#242423"/><stop offset=".85" stop-color="#0c0c0c"/><stop offset="1" stop-color="#020202"/></radialGradient>',
-    grad("shell", [(0, "#6c6d70"), (.06, "#46474a"), (.47, "#2f3033"), (.5, "#0c0c0d"), (.53, "#3e3f42"), (.94, "#27282a"), (1, "#0c0c0d")]),
-    grad("paper", [(0, "#fffdf4"), (1, "#e9e3d2")]),
     f'<clipPath id="body">{rect(0, 0, W, H, 13)}</clipPath>',
     blur("b1", 1), blur("b2", 2.2), blur("b4", 4.5), blur("b9", 10),
 ])
@@ -165,17 +163,3 @@ def slider(cx, cy):
 
 def lines(cx):
     return "".join(rect(cx - 27, y - 1.3, cx + 27, y + 1.3, 0, f'fill="{RED}" opacity=".85"') for y in range(TOP, 226, 20))
-
-# The tape, whose short end faces the driver: its end is 640x104, and above it lies its foreshortened side.
-TAPE = (640, 104)
-
-def tape_end():
-    w, h = TAPE
-    screws = "".join(circle(x, 52, 7, 'fill="#17181a" stroke="#77787b" stroke-width="1.200"') + rect(x - 4.5, 51, x + 4.5, 53, 0, 'fill="#8b8c8f"') for x in (18, w - 18))
-    return rect(0, 0, w, h, 9, 'fill="url(#shell)"') + rect(3, 2, w - 3, 5, 2, 'fill="#fff" opacity=".35"') + screws + rect(36, 10, w - 36, h - 9, 5, 'fill="#000" opacity=".45"') + rect(36, 9, w - 36, h - 11, 5, 'fill="url(#paper)"')
-
-def tape_side():
-    """200 units deep, to be squeezed."""
-    w, d = TAPE[0], 200
-    reel = lambda y: "".join([f'<ellipse cx="{w / 2}" cy="{y}" rx="58" ry="20" fill="#f1efe8" stroke="#0b0b0b" stroke-width="5"/>', f'<ellipse cx="{w / 2}" cy="{y}" rx="30" ry="10" fill="#0b0b0b"/>'])
-    return path(f"M18 0H{w - 18}L{w} {d}H0Z", 'fill="#3b3c3f"') + path(f"M60 14H{w - 60}L{w - 46} {d - 22}H46Z", 'fill="url(#paper)"') + path(f"M56 60H{w - 56}L{w - 53} 84H53Z", f'fill="{ORANGE}"') + rect(w / 2 - 130, 22, w / 2 + 130, d - 34, 18, 'fill="#1b1c1e" stroke="#0b0b0b" stroke-width="2"') + reel(58) + reel(130)

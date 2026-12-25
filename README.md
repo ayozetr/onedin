@@ -1,5 +1,14 @@
 # OneDIN
 
+<!-- For the first release:
+[![Version](https://img.shields.io/github/v/release/ayozetr/onedin?label=version)](https://github.com/ayozetr/onedin/releases)
+-->
+
+[![Rust](https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Slint](https://img.shields.io/badge/Slint-2379F4?logo=slint&logoColor=white)](https://slint.dev)
+[![AppImage](https://img.shields.io/badge/AppImage-2B5B84?logo=appimage&logoColor=white)](https://appimage.org)
+[![Spotify](https://img.shields.io/badge/Spotify-1DB954?logo=spotify&logoColor=white)](https://www.spotify.com)
+
 A music player for Linux that looks and works like a real car stereo.
 
 ![The radios, and one of them in the dashboard](docs/onedin.jpg)

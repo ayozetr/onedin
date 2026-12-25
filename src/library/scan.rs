@@ -1,11 +1,11 @@
 use super::read_track;
 use crate::core::{Entry, EntryId, Track, lcd_text};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const PLAYABLE: [&str; 7] = ["mp3", "wav", "flac", "m4a", "mp4", "aac", "ogg"];
+const PLAYABLE: [&str; 9] = ["mp3", "wav", "flac", "m4a", "mp4", "aac", "ogg", "opus", "wma"];
 /// Music we cannot play, counted so a half-empty list can be explained.
-const OTHER_AUDIO: [&str; 9] = ["wma", "opus", "ape", "wv", "aif", "aiff", "mpc", "dsf", "ra"];
+const OTHER_AUDIO: [&str; 7] = ["ape", "wv", "aif", "aiff", "mpc", "dsf", "ra"];
 
 #[derive(Clone, Debug, Default)]
 pub struct Library {
@@ -56,18 +56,65 @@ impl Library {
                 folders.into_iter().map(|f| Entry { label: name(f), id: EntryId::Folder(f.to_owned()) }).collect()
             }
             Some(EntryId::Artists) => self.groups(|t| &t.artist, EntryId::Artist),
-            Some(EntryId::Albums) => self.groups(|t| &t.album, EntryId::Album),
+            Some(EntryId::Albums) => self.albums(),
             Some(EntryId::Songs) => by_title(self.tracks.iter().collect()),
             Some(EntryId::Folder(path)) => songs(self.tracks.iter().filter(|t| folder(t) == Some(path)).collect()),
             Some(EntryId::Artist(name)) => by_title(self.tracks.iter().filter(|t| t.artist == *name).collect()),
-            Some(EntryId::Album(name)) => {
-                let mut tracks: Vec<&Track> = self.tracks.iter().filter(|t| t.album == *name).collect();
+            Some(EntryId::Album(name, owner)) => {
+                let owned = self.tracks.iter().zip(self.owners());
+                let mut tracks: Vec<&Track> =
+                    owned.filter(|(t, o)| t.album == *name && o == owner).map(|(t, _)| t).collect();
                 // Stable, so tracks without numbers stay in file name order.
                 tracks.sort_by_key(|t| (t.disc.unwrap_or(1), t.number.unwrap_or(u32::MAX)));
                 songs(tracks)
             }
             Some(EntryId::Track(_)) => vec![],
         }
+    }
+
+    /// Albums of the same name are told apart by whose they are.
+    fn albums(&self) -> Vec<Entry> {
+        let owners = self.owners();
+        let albums: BTreeMap<(String, &String, &String), ()> = self
+            .tracks
+            .iter()
+            .zip(&owners)
+            .filter(|(t, _)| !t.album.is_empty())
+            .map(|(t, owner)| ((lcd_text(&t.album), &t.album, owner), ()))
+            .collect();
+        let mut named: HashMap<&String, usize> = HashMap::new();
+        for (_, name, _) in albums.keys() {
+            *named.entry(name).or_default() += 1;
+        }
+        let label = |name: &String, owner: &String| {
+            let path = Path::new(owner);
+            // It is a folder where the artists differ.
+            let owner = path.file_name().filter(|_| path.is_absolute()).map_or(owner.into(), |n| n.to_string_lossy());
+            if named[name] > 1 { format!("{name} - {owner}") } else { name.clone() }
+        };
+        albums
+            .keys()
+            .map(|(_, name, owner)| Entry {
+                label: label(name, owner),
+                id: EntryId::Album((*name).clone(), (*owner).clone()),
+            })
+            .collect()
+    }
+
+    /// Whose album each track belongs to: the album's artist, or the one artist that it has in its folder,
+    /// or else that folder.
+    fn owners(&self) -> Vec<String> {
+        let mut artists: HashMap<_, Option<&String>> = HashMap::new();
+        for t in &self.tracks {
+            let one = artists.entry((folder(t), &t.album)).or_insert(Some(&t.artist));
+            *one = one.filter(|a| **a == t.artist);
+        }
+        let owner = |t: &Track| match artists[&(folder(t), &t.album)] {
+            _ if !t.album_artist.is_empty() => t.album_artist.clone(),
+            Some(artist) => artist.clone(),
+            None => folder(t).map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+        };
+        self.tracks.iter().map(owner).collect()
     }
 
     /// Distinct non-empty values, sorted as they are displayed.

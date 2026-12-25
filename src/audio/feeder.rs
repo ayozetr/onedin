@@ -78,8 +78,11 @@ impl Feeder {
 
     /// Replaces whatever is playing.
     pub fn play(&mut self, path: &Path, from: Duration) -> Result<(), AudioError> {
+        // Moving about in the file that is open already: it need not be opened again.
+        let same = !from.is_zero() && self.marks.back().is_some_and(|m| m.path == path);
+        let open = self.reader.take().filter(|_| same);
         self.clear();
-        let mut reader = Reader::open(path)?;
+        let mut reader = open.map_or_else(|| Reader::open(path), Ok)?;
         let offset = if !from.is_zero() && reader.seek(from) {
             from
         } else {

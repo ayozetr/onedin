@@ -1,5 +1,7 @@
 //! The sound path without a sound card: a feeder and a mixer driven by hand.
-use onedin::audio::{AudioEvent, CHANNELS, Dsp, Feeder, FileReader, Mixer, Resample, Shared, Tone, volume_gain};
+use onedin::audio::{
+    AudioEvent, CHANNELS, Dsp, ExtraReader, Feeder, FileReader, Mixer, Resample, Shared, Tone, volume_gain,
+};
 use onedin::core::Eq3;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -177,6 +179,81 @@ fn formats() {
         assert!((secs - 2.0).abs() < 0.1, "{name}: {secs} s");
         let (amp, residual) = purity(&out, 1000.0, 44_100.0);
         assert!((amp - 0.5).abs() < 0.02 && residual < limit, "{name}: {amp} {residual:.1} dB");
+    }
+}
+
+/// What ffmpeg makes of the file, at the file's own rate.
+fn reference(path: &Path, rate: u32) -> Vec<f32> {
+    let raw = path.with_extension("raw");
+    ffmpeg(path, &raw, &["-f", "f32le", "-ac", "2", "-ar", &rate.to_string()]);
+    std::fs::read(&raw).unwrap().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+}
+
+#[test]
+fn wma_and_opus_sound_as_ffmpeg_plays_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("a.wav");
+    let mixed: Vec<f32> =
+        sine(300.0, 44_100, 6.0, 0.3).iter().zip(sine(5000.0, 44_100, 6.0, 0.2)).map(|(a, b)| a + b).collect();
+    wav(&src, 44_100, 2, &to_i16(&mixed));
+    // Opus decoders may differ in the last bits; WMA has one behaviour to match.
+    for (name, args, rate, limit) in [
+        ("two.wma", ["-c:a", "wmav2", "-b:a", "192k"], 44_100, 1e-5),
+        ("one.WMA", ["-c:a", "wmav1", "-b:a", "128k"], 44_100, 1e-5),
+        ("c.opus", ["-c:a", "libopus", "-b:a", "160k"], 48_000, 2e-3),
+    ] {
+        let path = dir.path().join(name);
+        ffmpeg(&src, &path, &args);
+        assert!(ExtraReader::knows(&path));
+        let mut reader = ExtraReader::open(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(reader.rate(), rate, "{name}");
+        let mut ours = vec![];
+        while reader.read(&mut ours) {}
+        let theirs = reference(&path, rate);
+        assert!(ours.len().abs_diff(theirs.len()) <= 2 * 4096, "{name}: {} and {}", ours.len(), theirs.len());
+        let worst = ours.iter().zip(&theirs).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(worst < limit, "{name}: off by {worst}");
+        // Forwards, backwards, and past the end.
+        for at in [4.0, 1.5] {
+            assert!(reader.seek(Duration::from_secs_f64(at)), "{name}");
+            let mut after = vec![];
+            while after.len() < 20_000 && reader.read(&mut after) {}
+            let from = (at * f64::from(rate)) as usize * CHANNELS;
+            let worst = after.iter().zip(&ours[from..]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+            assert!(worst < 0.01, "{name}: off by {worst} after going to {at}");
+        }
+        assert!(!reader.seek(Duration::from_secs(60)), "{name}");
+        // And through the whole path, like any other file.
+        assert!(play_all(&path).iter().any(|s| *s > 0.3), "{name}");
+    }
+    let bad = dir.path().join("bad.wma");
+    std::fs::write(&bad, b"not music").unwrap();
+    assert!(ExtraReader::open(&bad).is_err());
+    assert!(!ExtraReader::knows(&src));
+}
+
+#[test]
+fn moving_about_in_the_open_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("ramp.wav");
+    let samples: Vec<i16> = (0..48_000 * 8).flat_map(|i| [(i / 48_000 * 3000 + 1000) as i16; 2]).collect();
+    wav(&src, 48_000, 2, &samples);
+    for name in ["ramp.wav", "ramp.flac", "ramp.mp3", "ramp.m4a", "ramp.ogg", "ramp.wma"] {
+        let path = dir.path().join(name);
+        if path != src {
+            ffmpeg(&src, &path, &[]);
+        }
+        let mut rig = Rig::new();
+        rig.feeder.play(&path, Duration::ZERO).unwrap();
+        rig.render(4800);
+        for secs in [5, 2, 6, 1] {
+            rig.feeder.play(&path, Duration::from_millis(secs * 1000 + 300)).unwrap();
+            let out = rig.render(9600);
+            let (_, at) = rig.feeder.current().unwrap();
+            assert!((at.as_secs_f64() - secs as f64 - 0.5).abs() < 0.06, "{name}: {at:?}");
+            let level = out[out.len() - 2] * 32768.0;
+            assert!((level - (secs * 3000 + 1000) as f32).abs() < 1300.0, "{name}: {level} at {secs}");
+        }
     }
 }
 

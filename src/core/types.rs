@@ -117,6 +117,8 @@ pub struct Track {
     pub title: String,
     pub artist: String,
     pub album: String,
+    /// Whose album it is, if the file says so.
+    pub album_artist: String,
     pub number: Option<u32>,
     pub disc: Option<u32>,
     pub year: Option<u32>,
@@ -132,7 +134,8 @@ pub enum EntryId {
     Songs,
     Folder(PathBuf),
     Artist(String),
-    Album(String),
+    /// Its name, and what tells it from others of that name.
+    Album(String, String),
     Track(PathBuf),
 }
 
@@ -164,6 +167,8 @@ pub enum Input {
     Hold(Button),
     HoldEnd(Button),
     Turn(i32),
+    /// Straight to this volume.
+    Volume(u8),
     /// A volume knob that switches the radio off below its minimum.
     Knob(i32),
     /// The tuning knob, which moves through the song.

@@ -82,6 +82,7 @@ pub fn start(
         active: false,
         starting: None,
         play: None,
+        wanted: None,
         quiet_volume: None,
         quiet_modes: None,
         last: Seen::default(),
@@ -112,6 +113,8 @@ struct Worker {
     starting: Option<Instant>,
     /// Attempts left to get it playing, and when to try next.
     play: Option<(u8, Instant)>,
+    /// What to open instead of playing on, and whether it was asked to.
+    wanted: Option<(String, bool)>,
     quiet_volume: Option<Instant>,
     quiet_modes: Option<Instant>,
     last: Seen,
@@ -151,20 +154,28 @@ impl Worker {
                 }
             }
             Order::Deactivate => {
-                (self.active, self.starting, self.play) = (false, None, None);
+                (self.active, self.starting, self.play, self.wanted) = (false, None, None, None);
                 if self.running()
                     && let Err(e) = self.call("Pause", &())
                 {
                     eprintln!("spotify: {e}");
                 }
             }
+            Order::Open(uri) if self.starting.is_some() => self.wanted = Some((uri, false)),
+            Order::Open(uri) if !self.running() => {
+                self.wanted = Some((uri, false));
+                self.launch();
+            }
             Order::Open(uri) => {
-                self.play = None;
+                (self.play, self.wanted) = (None, None);
                 self.report(|w| w.call("OpenUri", &(uri.as_str(),)));
             }
             Order::Command(Command::PlayPause) if self.missing && !self.running() => self.launch(),
             Order::Command(command) => {
-                self.play = None;
+                // While it starts, nothing can be done with it, so what was wanted still is.
+                if self.starting.is_none() {
+                    (self.play, self.wanted) = (None, None);
+                }
                 self.report(|w| w.command(command));
             }
         }
@@ -254,13 +265,22 @@ impl Worker {
 
     fn follow(&mut self, p: &HashMap<String, OwnedValue>) {
         let playing = p.get("PlaybackStatus").and_then(text) == Some("Playing");
-        if playing {
-            self.play = None;
+        // A freshly started Spotify may play on by itself before it is asked for the right thing.
+        if playing && self.wanted.as_ref().is_none_or(|(_, asked)| *asked) {
+            (self.play, self.wanted) = (None, None);
         } else if let Some((left, at)) = self.play
             && Instant::now() >= at
         {
             self.play = (left > 1).then(|| (left - 1, Instant::now() + PLAY_RETRY));
-            if let Err(e) = self.call("Play", &()) {
+            let result = match &mut self.wanted {
+                Some((uri, asked)) => {
+                    *asked = true;
+                    let uri = uri.clone();
+                    self.call("OpenUri", &(uri.as_str(),))
+                }
+                None => self.call("Play", &()),
+            };
+            if let Err(e) = result {
                 eprintln!("spotify: {e}");
             }
         }
@@ -312,6 +332,7 @@ impl Worker {
     fn gone(&mut self) {
         // Stays active: it is picked up again as soon as it appears.
         (self.missing, self.starting, self.play, self.last) = (true, None, None, Seen::default());
+        self.wanted = None;
         (self.on_event)(PlayerEvent::NoSpotify);
     }
 

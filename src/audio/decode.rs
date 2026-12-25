@@ -1,4 +1,4 @@
-use super::CHANNELS;
+use super::{CHANNELS, ExtraReader};
 use crate::disc::{self, DiscReader};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,7 @@ impl std::error::Error for AudioError {}
 /// Whatever a path stands for: a file, or a track of an audio disc.
 pub enum Reader {
     File(Box<FileReader>),
+    Extra(ExtraReader),
     Disc(DiscReader),
 }
 
@@ -40,6 +41,7 @@ impl Reader {
     pub fn open(path: &Path) -> Result<Self, AudioError> {
         match DiscReader::open(path) {
             Some(disc) => disc.map(Self::Disc),
+            None if ExtraReader::knows(path) => ExtraReader::open(path).map(Self::Extra),
             None => FileReader::open(path).map(|r| Self::File(Box::new(r))),
         }
     }
@@ -52,6 +54,7 @@ impl Reader {
     pub fn rate(&self) -> u32 {
         match self {
             Self::File(r) => r.rate(),
+            Self::Extra(r) => r.rate(),
             Self::Disc(_) => disc::RATE,
         }
     }
@@ -60,6 +63,7 @@ impl Reader {
     pub fn read(&mut self, out: &mut Vec<f32>) -> bool {
         match self {
             Self::File(r) => r.read(out),
+            Self::Extra(r) => r.read(out),
             Self::Disc(r) => r.read(out),
         }
     }
@@ -67,6 +71,7 @@ impl Reader {
     pub fn seek(&mut self, to: Duration) -> bool {
         match self {
             Self::File(r) => r.seek(to),
+            Self::Extra(r) => r.seek(to),
             Self::Disc(r) => r.seek(to),
         }
     }
@@ -172,7 +177,7 @@ impl FileReader {
     }
 }
 
-fn to_stereo(raw: &[f32], channels: usize, out: &mut Vec<f32>) {
+pub(super) fn to_stereo(raw: &[f32], channels: usize, out: &mut Vec<f32>) {
     match channels {
         1 => out.extend(raw.iter().flat_map(|&s| [s; CHANNELS])),
         CHANNELS => out.extend_from_slice(raw),

@@ -13,11 +13,12 @@ use std::time::{Duration, Instant};
 const BUFFER_MS: usize = 200;
 const POLL: Duration = Duration::from_millis(15);
 const RETRY: Duration = Duration::from_secs(1);
+/// Silence before the sound card may rest.
+const REST: Duration = Duration::from_secs(3);
 
 enum Order {
     Play(u64, PathBuf, Duration),
     Next(Option<PathBuf>),
-    Seek(Duration),
     Stop(u64),
 }
 
@@ -60,10 +61,6 @@ impl Engine {
     /// The file to continue with, without a gap, when the current one ends.
     pub fn queue_next(&self, path: Option<PathBuf>) {
         self.order(Order::Next(path));
-    }
-
-    pub fn seek(&self, to: Duration) {
-        self.order(Order::Seek(to));
     }
 
     pub fn stop(&self) {
@@ -129,7 +126,31 @@ impl Drop for Engine {
 struct Output {
     feeder: Feeder,
     broken: Arc<AtomicBool>,
-    _stream: cpal::Stream,
+    stream: cpal::Stream,
+    resting: bool,
+    /// When there last was something to hear.
+    heard: Instant,
+    clicks: u32,
+}
+
+impl Output {
+    /// Lets the sound card rest while there is nothing to hear, and wakes it.
+    fn rest(&mut self, shared: &Shared) {
+        let clicks = shared.clicks.load(Relaxed);
+        if shared.playing.load(Relaxed) || clicks != self.clicks {
+            (self.clicks, self.heard) = (clicks, Instant::now());
+            if self.resting {
+                match self.stream.play() {
+                    Ok(()) => self.resting = false,
+                    Err(_) => self.broken.store(true, Relaxed),
+                }
+            }
+        } else if !self.resting && self.heard.elapsed() >= REST {
+            self.heard = Instant::now();
+            // An output that cannot pause just runs on.
+            self.resting = self.stream.pause().is_ok();
+        }
+    }
 }
 
 fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
@@ -147,6 +168,7 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
     // A new ring starts empty, so there is nothing for the mixer to flush.
     shared.flushed.store(shared.flush.load(Relaxed), Relaxed);
     shared.played.store(0, Relaxed);
+    let clicks = shared.clicks.load(Relaxed);
     let mut mixer = Mixer::new(shared.clone(), rx, rate);
     let broken = Arc::new(AtomicBool::new(false));
     let flag = broken.clone();
@@ -166,7 +188,14 @@ fn open_output(shared: &Arc<Shared>) -> Result<Output, AudioError> {
         )
         .map_err(fail)?;
     stream.play().map_err(fail)?;
-    Ok(Output { feeder: Feeder::new(shared.clone(), tx, rate), broken, _stream: stream })
+    Ok(Output {
+        feeder: Feeder::new(shared.clone(), tx, rate),
+        broken,
+        stream,
+        resting: false,
+        heard: Instant::now(),
+        clicks,
+    })
 }
 
 fn run(shared: &Arc<Shared>, inbox: &Receiver<Order>, mut on_event: impl FnMut(u64, AudioEvent)) {
@@ -205,11 +234,6 @@ fn run(shared: &Arc<Shared>, inbox: &Receiver<Order>, mut on_event: impl FnMut(u
             Some(Order::Play(number, path, from)) => {
                 (session, current, next, restart) = (number, Some((path, from)), None, true);
             }
-            Some(Order::Seek(to)) => {
-                if let Some((_, position)) = &mut current {
-                    (*position, restart) = (to, true);
-                }
-            }
             Some(Order::Next(path)) => {
                 next.clone_from(&path);
                 if let Some(o) = &mut output {
@@ -229,6 +253,7 @@ fn run(shared: &Arc<Shared>, inbox: &Receiver<Order>, mut on_event: impl FnMut(u
             busy = false;
             continue;
         };
+        o.rest(shared);
         if let Some((path, from)) = current.as_ref().filter(|_| restart) {
             if let Err(e) = o.feeder.play(path, *from) {
                 eprintln!("{e}");

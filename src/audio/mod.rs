@@ -3,6 +3,7 @@
 mod decode;
 mod dsp;
 mod engine;
+mod extra;
 mod feeder;
 mod listener;
 mod mixer;
@@ -11,6 +12,7 @@ mod resample;
 pub use decode::{AudioError, FileReader};
 pub use dsp::{Dsp, Spectrum, Tone, volume_gain};
 pub use engine::Engine;
+pub use extra::ExtraReader;
 pub use feeder::{AudioEvent, Feeder};
 pub use listener::Listener;
 pub use mixer::Mixer;

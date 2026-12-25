@@ -1,23 +1,52 @@
 //! Shows OneDIN to the desktop as a media player while it plays local files,
 //! so media keys and the system's media controls work.
-use crate::core::{Button, Command, Input, Track};
+use crate::core::{Button, Command, Input, MAX_VOLUME, Repeat, Track};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use zbus::blocking::Connection;
+use zbus::fdo::RequestNameFlags;
+use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
 pub const BUS_NAME: &str = "org.mpris.MediaPlayer2.onedin";
+/// Whoever holds this name is the running OneDIN.
+const APP_NAME: &str = "io.github.ayozetr.OneDIN";
 const PATH: &str = "/org/mpris/MediaPlayer2";
+/// A step in the position larger than this is a jump, not the song going on.
+const JUMP: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Input(Input),
     Command(Command),
+    /// Bring the window to the front.
+    Raise,
 }
 
 type Send = Arc<dyn Fn(Request) + std::marker::Send + Sync>;
+
+/// Whether this is the first OneDIN of the session. If not, the other one comes to the front.
+pub fn is_first(connection: &Connection) -> bool {
+    match connection.request_name_with_flags(APP_NAME, RequestNameFlags::DoNotQueue.into()) {
+        Ok(_) => true,
+        Err(zbus::Error::NameTaken) => {
+            // It may have started a moment ago and not listen yet.
+            for _ in 0..20 {
+                if connection.call_method(Some(APP_NAME), PATH, Some("org.mpris.MediaPlayer2"), "Raise", &()).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            false
+        }
+        Err(e) => {
+            eprintln!("cannot tell whether OneDIN runs already: {e}");
+            true
+        }
+    }
+}
 
 #[derive(Default)]
 struct Now {
@@ -25,13 +54,18 @@ struct Now {
     cover: Option<PathBuf>,
     playing: bool,
     position: Duration,
+    volume: u8,
+    shuffle: bool,
+    repeat: Repeat,
 }
 
 struct Root(Send);
 
 #[zbus::interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
-    fn raise(&self) {}
+    fn raise(&self) {
+        self.0(Request::Raise);
+    }
     fn quit(&self) {
         self.0(Request::Command(Command::Quit));
     }
@@ -41,7 +75,7 @@ impl Root {
     }
     #[zbus(property)]
     fn can_raise(&self) -> bool {
-        false
+        true
     }
     #[zbus(property)]
     fn has_track_list(&self) -> bool {
@@ -111,6 +145,47 @@ impl Player {
         (self.send)(Request::Command(Command::Seek(delta as i32)));
     }
     fn open_uri(&self, _uri: &str) {}
+
+    #[zbus(signal)]
+    async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
+
+    #[zbus(property)]
+    fn volume(&self) -> f64 {
+        f64::from(self.now().volume) / f64::from(MAX_VOLUME)
+    }
+    #[zbus(property)]
+    fn set_volume(&self, volume: f64) {
+        let volume = (volume.clamp(0.0, 1.0) * f64::from(MAX_VOLUME)).round() as u8;
+        (self.send)(Request::Input(Input::Volume(volume)));
+    }
+    #[zbus(property)]
+    fn shuffle(&self) -> bool {
+        self.now().shuffle
+    }
+    #[zbus(property)]
+    fn set_shuffle(&self, on: bool) {
+        if on != self.now().shuffle {
+            self.press(Button::Func);
+        }
+    }
+    #[zbus(property)]
+    fn loop_status(&self) -> &str {
+        match self.now().repeat {
+            Repeat::Off => "None",
+            Repeat::All => "Playlist",
+            Repeat::One => "Track",
+        }
+    }
+    #[zbus(property)]
+    fn set_loop_status(&self, wanted: String) {
+        // The key goes round: off, all, one.
+        let place = |status: &str| ["None", "Playlist", "Track"].iter().position(|s| *s == status);
+        if let (Some(to), Some(from)) = (place(&wanted), place(self.loop_status())) {
+            for _ in 0..(to + 3 - from) % 3 {
+                self.press(Button::Repeat);
+            }
+        }
+    }
 
     #[zbus(property)]
     fn playback_status(&self) -> &str {
@@ -221,8 +296,28 @@ impl Publisher {
         self.changed(async |p, e| p.playback_status_changed(e).await);
     }
 
+    /// The desktop counts along by itself, so it hears about jumps only.
     pub fn set_position(&self, position: Duration) {
-        self.now().position = position;
+        let before = std::mem::replace(&mut self.now().position, position);
+        if position.abs_diff(before) > JUMP {
+            self.changed(async |_, e| Player::seeked(e, position.as_micros() as i64).await);
+        }
+    }
+
+    pub fn set_controls(&self, volume: u8, shuffle: bool, repeat: Repeat) {
+        let mut now = self.now();
+        let changed = (now.volume != volume, now.shuffle != shuffle, now.repeat != repeat);
+        (now.volume, now.shuffle, now.repeat) = (volume, shuffle, repeat);
+        drop(now);
+        if changed.0 {
+            self.changed(async |p, e| p.volume_changed(e).await);
+        }
+        if changed.1 {
+            self.changed(async |p, e| p.shuffle_changed(e).await);
+        }
+        if changed.2 {
+            self.changed(async |p, e| p.loop_status_changed(e).await);
+        }
     }
 
     fn now(&self) -> std::sync::MutexGuard<'_, Now> {
@@ -243,7 +338,7 @@ impl Publisher {
         Some(path)
     }
 
-    fn changed(&self, emit: impl AsyncFnOnce(&Player, &zbus::object_server::SignalEmitter<'_>) -> zbus::Result<()>) {
+    fn changed(&self, emit: impl AsyncFnOnce(&Player, &SignalEmitter<'_>) -> zbus::Result<()>) {
         let result = self.connection.object_server().interface::<_, Player>(PATH).and_then(|player| {
             let emitter = player.signal_emitter().to_owned();
             zbus::block_on(emit(&player.get(), &emitter))

@@ -1,6 +1,6 @@
 //! Spotify control and publishing, on a private session bus with a stand-in player.
 use onedin::core::{Button, Command as Cmd, Input, PlayerEvent, Repeat, Track};
-use onedin::publish::{Publisher, Request};
+use onedin::publish::{Publisher, Request, is_first};
 use onedin::spotify::{Config, Order, parse_link, start};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
@@ -244,6 +244,79 @@ fn starts_a_closed_player_and_gives_up() {
     wait(&rx, |e| matches!(e, PlayerEvent::Track(_)));
     drop(c);
     wait(&rx, |e| *e == PlayerEvent::NoSpotify);
+}
+
+#[test]
+fn a_playlist_starts_a_closed_player() {
+    let bus = Bus::new();
+    let (orders, rx, launched) = control(&bus, Duration::from_secs(10));
+    orders.send(Order::Activate).unwrap();
+    wait(&rx, |e| *e == PlayerEvent::Loading);
+    orders.send(Order::Open("spotify:playlist:x".into())).unwrap();
+    let f = fake();
+    let _c = serve(&bus, &f);
+    wait_log(&f, "Open spotify:playlist:x");
+    assert!(!f.lock().unwrap().log.contains(&"Play".to_owned()));
+    assert_eq!(*launched.lock().unwrap(), 1);
+}
+
+#[test]
+fn a_playlist_after_it_quit_starts_it_again() {
+    let bus = Bus::new();
+    let (orders, rx, launched) = control(&bus, Duration::from_millis(1500));
+    let f = fake();
+    let c = serve(&bus, &f);
+    orders.send(Order::Activate).unwrap();
+    wait(&rx, |e| matches!(e, PlayerEvent::Track(_)));
+    drop(c);
+    wait(&rx, |e| *e == PlayerEvent::NoSpotify);
+    orders.send(Order::Open("spotify:album:y".into())).unwrap();
+    wait(&rx, |e| *e == PlayerEvent::Loading);
+    f.lock().unwrap().log.clear();
+    let _c = serve(&bus, &f);
+    wait_log(&f, "Open spotify:album:y");
+    assert_eq!(*launched.lock().unwrap(), 1);
+}
+
+#[test]
+fn only_one_at_a_time() {
+    let bus = Bus::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let first = bus.connect();
+    assert!(is_first(&first));
+    let _p = Publisher::new(first, dir.path().into(), move |r| tx.lock().unwrap().send(r).unwrap()).unwrap();
+    assert!(!is_first(&bus.connect()));
+    assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(Request::Raise));
+}
+
+#[test]
+fn the_desktop_sees_jumps_and_has_the_controls() {
+    let bus = Bus::new();
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, rx) = channel();
+    let tx = Mutex::new(tx);
+    let mut p = Publisher::new(bus.connect(), dir.path().into(), move |r| tx.lock().unwrap().send(r).unwrap()).unwrap();
+    p.set_visible(true);
+    p.set_controls(31, false, Repeat::One);
+    let client = bus.connect();
+    let proxy = Proxy::new(&client, onedin::publish::BUS_NAME, PATH, PLAYER).unwrap();
+    let mut seeked = proxy.receive_signal("Seeked").unwrap();
+    for ms in [250, 500, 750, 20_000, 20_250] {
+        p.set_position(Duration::from_millis(ms));
+    }
+    assert_eq!(seeked.next().unwrap().body().deserialize::<i64>().unwrap(), 20_000_000);
+    assert_eq!(proxy.get_property::<f64>("Volume").unwrap(), 0.5);
+    assert_eq!(proxy.get_property::<String>("LoopStatus").unwrap(), "Track");
+    proxy.set_property("Volume", 1.0f64).unwrap();
+    proxy.set_property("Shuffle", false).unwrap();
+    proxy.set_property("Shuffle", true).unwrap();
+    proxy.set_property("LoopStatus", "Playlist").unwrap();
+    let got: Vec<Request> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+    let press = |b| Request::Input(Input::Press(b));
+    let repeat = press(Button::Repeat);
+    assert_eq!(got, [Request::Input(Input::Volume(62)), press(Button::Func), repeat.clone(), repeat]);
 }
 
 #[test]

@@ -391,11 +391,11 @@ fn blue_four_way_knob_and_menu() {
     assert_eq!(r.handle(Tick(ms(250))), vec![Command::Seek(5)]);
     r.handle(HoldEnd(Right));
     assert_eq!(r.handle(Press(Enter)), vec![Command::Browse(None)]);
-    let entry = |n: &str| Entry { label: n.into(), id: EntryId::Album(n.into()) };
+    let entry = |n: &str| Entry { label: n.into(), id: EntryId::Album(n.into(), String::new()) };
     r.handle(Entries(vec![entry("a"), entry("b")]));
     r.handle(Press(Down));
     assert_eq!((r.display().line.as_str(), r.display().busy), ("B", true));
-    assert_eq!(r.handle(Press(Right)), vec![Command::Browse(Some(EntryId::Album("b".into())))]);
+    assert_eq!(r.handle(Press(Right)), vec![Command::Browse(Some(EntryId::Album("b".into(), String::new())))]);
     assert_eq!(r.handle(Press(Left)), vec![Command::Browse(None)]);
     assert_eq!(r.handle(Press(Back)), vec![]);
     assert!(!r.display().busy);
@@ -647,4 +647,25 @@ fn a_label_keeps_accents() {
     assert_eq!(r.display().written, "USB");
     r.handle(Tick(ms(2100)));
     assert_eq!((r.display().line.as_str(), r.display().written.as_str()), ("JOSE - ANO", "Jóse - Año"));
+}
+
+#[test]
+fn the_desktop_sets_the_volume() {
+    let mut r = Radio::new(Saved { volume: 20, ..Saved::default() });
+    r.start();
+    assert_eq!(r.handle(Input::Volume(35)), vec![Command::SetVolume(35)]);
+    assert_eq!((r.volume(), r.display().text.trim()), (35, "VOL 35"));
+    assert_eq!(r.handle(Input::Volume(35)), vec![]);
+    assert_eq!(r.handle(Input::Volume(200)), vec![Command::SetVolume(62)]);
+}
+
+#[test]
+fn the_tape_can_go_back_in_before_spotify_answers() {
+    let mut r = Radio::new(Saved { source: Source::Spotify, ..Saved::default() });
+    r.start();
+    r.handle(Input::Player(Source::Spotify, PlayerEvent::Playing(true)));
+    for tape in [super::Tape::Out, super::Tape::In] {
+        assert_eq!(r.handle(Press(Button::Tape)), vec![Command::PlayPause]);
+        assert_eq!(r.display().tape, tape);
+    }
 }

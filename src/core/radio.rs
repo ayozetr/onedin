@@ -225,6 +225,7 @@ impl Radio {
                 vec![]
             }
             Input::Turn(steps) => self.turn(steps),
+            Input::Volume(volume) => self.set_volume(volume.min(MAX_VOLUME)),
             Input::Tick(dt) => self.tick(dt),
             Input::Entries(list) => {
                 if let Mode::Browse { entries, selected, .. } = &mut self.mode {
@@ -293,6 +294,11 @@ impl Radio {
             },
             folder: self.saved.folder.clone(),
         }
+    }
+
+    /// The volume of the radio's own sound.
+    pub fn volume(&self) -> u8 {
+        self.usb.volume
     }
 
     /// Shuffle and repeat.
@@ -462,7 +468,15 @@ impl Radio {
             Button::Tape => {
                 self.tape_out = !self.tape_out;
                 // Out, it stops; back in, it plays.
-                if self.tape_out == self.state(self.source).playing { vec![Command::PlayPause] } else { vec![] }
+                let playing = self.state(self.source).playing;
+                if self.tape_out != playing {
+                    return vec![];
+                }
+                if self.source == Source::Spotify {
+                    // It answers late, and the next press may come before that.
+                    self.spotify.playing = !playing;
+                }
+                vec![Command::PlayPause]
             }
             Button::Menu => self.confirm(),
             Button::Mute => self.mute(),
@@ -636,10 +650,7 @@ impl Radio {
                 // Turning it brings a muted radio back.
                 let now = state.muted.take().filter(|_| state.volume == 0).unwrap_or(state.volume);
                 let volume = (i32::from(now) + steps).clamp(0, i32::from(MAX_VOLUME)) as u8;
-                let changed = volume != state.volume;
-                state.volume = volume;
-                self.show(&format!("VOL {volume}"));
-                if changed { vec![Command::SetVolume(volume)] } else { vec![] }
+                self.set_volume(volume)
             }
             Mode::Menu { selected, editing: false } => {
                 *selected = wrap(*selected, steps, MENU.len());
@@ -676,6 +687,14 @@ impl Radio {
     /// Whose volume it is: the disc shares the USB's.
     fn speaker(&mut self) -> &mut SourceState {
         self.state_mut(if self.source == Source::Spotify { Source::Spotify } else { Source::Usb })
+    }
+
+    fn set_volume(&mut self, volume: u8) -> Vec<Command> {
+        let state = self.speaker();
+        state.muted = None;
+        let changed = std::mem::replace(&mut state.volume, volume) != volume;
+        self.show(&format!("VOL {volume}"));
+        if changed { vec![Command::SetVolume(volume)] } else { vec![] }
     }
 
     fn mute(&mut self) -> Vec<Command> {

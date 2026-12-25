@@ -9,7 +9,7 @@ use crate::core::{Button, Command, Display, Input, Repeat, Source, Tape};
 use crate::disc;
 use crate::library::watch;
 use crate::oel::WIDTH;
-use crate::publish::{Publisher, Request};
+use crate::publish::{Publisher, Request, is_first};
 use crate::runtime::{Effect, Message, Runtime};
 use crate::state::{Model, View};
 use crate::{spotify, state};
@@ -146,7 +146,27 @@ fn screen_height(app: &App) -> Option<f32> {
     Some(monitor.size().height as f32 / app.window().scale_factor())
 }
 
+/// To the front, wherever it was.
+fn raise(app: &App) {
+    let window = app.window();
+    window.set_minimized(false);
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        // A window may not raise itself there, but a new one comes up on top.
+        let _ = window.hide();
+        if let Err(e) = window.show() {
+            eprintln!("cannot show the window: {e}");
+            let _ = slint::quit_event_loop();
+        }
+    } else {
+        window.with_winit_window(|w| w.focus_window());
+    }
+}
+
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let bus = zbus::blocking::Connection::session().inspect_err(|e| eprintln!("no session bus: {e}")).ok();
+    if bus.as_ref().is_some_and(|bus| !is_first(bus)) {
+        return Ok(());
+    }
     slint::BackendSelector::new().backend_name("winit".into()).select()?;
     slint::set_xdg_app_id("onedin")?;
     let app = App::new()?;
@@ -170,7 +190,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let worker = {
         let (engine, tx, weak, shown) = (engine.clone(), tx.clone(), app.as_weak(), shown.clone());
         std::thread::Builder::new().name("radio".into()).spawn(move || {
-            let mut runtime = connect(engine, tx, weak.clone(), state_path);
+            let mut runtime = connect(engine, tx, weak.clone(), state_path, bus);
             runtime.start();
             let mut last = Instant::now();
             let mut previous = None;
@@ -226,8 +246,8 @@ fn connect(
     tx: Sender<Message>,
     weak: slint::Weak<App>,
     state_path: PathBuf,
+    bus: Option<zbus::blocking::Connection>,
 ) -> Runtime<Arc<Engine>> {
-    let bus = zbus::blocking::Connection::session().inspect_err(|e| eprintln!("no session bus: {e}")).ok();
     let spotify = match &bus {
         Some(bus) => {
             let tx = tx.clone();
@@ -251,6 +271,9 @@ fn connect(
     let effect = move |effect| match effect {
         Effect::Quit => {
             let _ = weak.upgrade_in_event_loop(|_| drop(slint::quit_event_loop()));
+        }
+        Effect::Raise => {
+            let _ = weak.upgrade_in_event_loop(|app| raise(&app));
         }
         Effect::Eject => drive.eject(),
         Effect::PickFolder => {

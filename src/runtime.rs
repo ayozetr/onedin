@@ -74,6 +74,8 @@ pub enum Message {
 /// Things only the window or the system can do.
 pub enum Effect {
     PickFolder,
+    /// Bring the window to the front.
+    Raise,
     /// Open the disc drive, or close it if it is open.
     Eject,
     Quit,
@@ -94,6 +96,8 @@ struct Deck {
     scanned: bool,
     /// The engine holds the current track, so "play" just resumes it.
     loaded: bool,
+    /// What is heard is no longer in the folder, so it is not the queue's current track.
+    stray: bool,
     position: Duration,
     /// Where to start when it is not loaded.
     resume: Option<(PathBuf, Duration)>,
@@ -176,6 +180,14 @@ impl<O: Output> Runtime<O> {
     }
 
     pub fn handle(&mut self, message: Message) {
+        self.take(message);
+        if let Some(p) = &self.publisher {
+            let (shuffle, repeat) = self.radio.modes(self.front);
+            p.set_controls(self.radio.volume(), shuffle, repeat);
+        }
+    }
+
+    fn take(&mut self, message: Message) {
         match message {
             Message::Input(input) => self.input(input),
             Message::Audio(session, event) if session == self.session && self.deck().loaded => self.audio(event),
@@ -186,6 +198,7 @@ impl<O: Output> Runtime<O> {
             Message::Drive(drive) => self.drive(drive),
             Message::Desktop(Request::Input(input)) => self.input(input),
             Message::Desktop(Request::Command(command)) => self.run(vec![command]),
+            Message::Desktop(Request::Raise) => (self.effect)(Effect::Raise),
             Message::FolderPicked(folder) => {
                 self.folder = folder;
                 if self.front == Source::Usb {
@@ -316,7 +329,7 @@ impl<O: Output> Runtime<O> {
                 let to = if secs < 0 { self.deck().position.saturating_sub(by) } else { self.deck().position + by };
                 let length = self.deck().queue.current().map(|t| t.length).filter(|l| !l.is_zero());
                 let end = length.map_or(Duration::MAX, |l| l.saturating_sub(Duration::from_secs(1)));
-                self.load(to.min(end));
+                self.seek(to.min(end));
             }
             Command::FolderStep(direction) => {
                 if self.deck_mut().queue.folder_step(direction).is_some() {
@@ -423,19 +436,41 @@ impl<O: Output> Runtime<O> {
 
     /// Gets the current track ready; it is heard if the player is not paused.
     fn load(&mut self, from: Duration) -> bool {
+        let Some(track) = self.cue(from) else { return false };
+        self.announce(&track);
+        self.moved(from);
+        true
+    }
+
+    /// Goes elsewhere in the current track.
+    fn seek(&mut self, to: Duration) {
+        if !self.deck().loaded || self.deck().stray {
+            self.load(to);
+        } else if self.cue(to).is_some() {
+            self.moved(to);
+        }
+    }
+
+    /// Gives the queue's current track to the engine.
+    fn cue(&mut self, from: Duration) -> Option<Track> {
         let queue = &self.deck().queue;
         let Some(track) = queue.current().filter(|_| queue.is_playable()).cloned() else {
             self.no_files();
-            return false;
+            return None;
         };
-        let Some(path) = &track.path else { return false };
-        self.session = self.output.play(path, from);
+        self.session = self.output.play(track.path.as_ref()?, from);
         let deck = self.deck_mut();
-        (deck.loaded, deck.position) = (true, from);
-        self.announce(&track);
-        self.tell(PlayerEvent::Position(from));
+        (deck.loaded, deck.stray) = (true, false);
         self.queue_next();
-        true
+        Some(track)
+    }
+
+    fn moved(&mut self, to: Duration) {
+        self.deck_mut().position = to;
+        self.tell(PlayerEvent::Position(to));
+        if let Some(p) = &self.publisher {
+            p.set_position(to);
+        }
     }
 
     fn step(&mut self, direction: i32) {
@@ -458,18 +493,13 @@ impl<O: Output> Runtime<O> {
             }
             AudioEvent::Started(path) => {
                 if let Some(track) = self.deck_mut().queue.follow(&path).cloned() {
-                    self.deck_mut().position = Duration::ZERO;
+                    let deck = self.deck_mut();
+                    (deck.position, deck.stray) = (Duration::ZERO, false);
                     self.announce(&track);
                     self.queue_next();
                 }
             }
-            AudioEvent::Position(position) => {
-                self.deck_mut().position = position;
-                self.tell(PlayerEvent::Position(position));
-                if let Some(p) = &self.publisher {
-                    p.set_position(position);
-                }
-            }
+            AudioEvent::Position(position) => self.moved(position),
             AudioEvent::Ended => {
                 // Only without repeat: wait at the beginning.
                 let deck = self.deck_mut();
@@ -521,6 +551,7 @@ impl<O: Output> Runtime<O> {
             }
             self.tell_from(Source::Usb, PlayerEvent::NoFiles);
         } else if self.usb.loaded {
+            self.usb.stray = !kept;
             self.queue_next();
         } else if active && (first || !kept) {
             self.resume();
@@ -652,6 +683,7 @@ mod tests {
         let effect = move |e| {
             log.lock().unwrap().push(match e {
                 Effect::PickFolder => "pick".to_owned(),
+                Effect::Raise => "raise".to_owned(),
                 Effect::Eject => "eject".to_owned(),
                 Effect::Quit => "quit".to_owned(),
                 Effect::Scan(p) => format!("scan {}", p.file_name().unwrap().display()),
@@ -928,6 +960,26 @@ mod tests {
         r.run.handle(Message::Desktop(Request::Command(Command::Seek(5))));
         assert!(!r.log().contains(&"playing true".into()));
         assert!(!r.run.display().playing);
+    }
+
+    #[test]
+    fn seeking_after_the_song_was_removed_starts_a_listed_one() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.press(Button::Next);
+        r.audio(AudioEvent::Position(Duration::from_secs(20)));
+        std::fs::remove_file(r.at("b.mp3")).unwrap();
+        let m = r.dir.path().join("m");
+        r.run.handle(Message::Scanned(m.clone(), Library::scan(&m)));
+        assert_eq!(r.text(), "B");
+        r.run.handle(Message::Desktop(Request::Command(Command::Seek(5))));
+        assert_eq!(r.text(), "A");
+    }
+
+    #[test]
+    fn the_desktop_brings_the_window_to_the_front() {
+        let mut r = rig(&ABC, Saved::default(), "");
+        r.run.handle(Message::Desktop(Request::Raise));
+        assert_eq!(r.effects.lock().unwrap().last().unwrap(), "raise");
     }
 
     #[test]

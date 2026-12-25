@@ -38,7 +38,7 @@ fn reads_all_fields() {
         ("date", "2005"),
         ("genre", "Reggaeton"),
     ];
-    for ext in ["mp3", "flac", "m4a", "ogg"] {
+    for ext in ["mp3", "flac", "m4a", "ogg", "opus", "wma"] {
         let path = dir.path().join(format!("a.{ext}"));
         song(&path, &tags);
         let t = read_track(&path);
@@ -78,7 +78,7 @@ fn scan_order_skips_and_links() {
     for n in ["B/10 x.wav", "B/2 x.wav", "a/z.WAV", ".hidden/no.wav"] {
         song(&r.join(n), &[]);
     }
-    std::fs::write(r.join("a/old.wma"), b"x").unwrap();
+    std::fs::write(r.join("a/old.ape"), b"x").unwrap();
     std::fs::write(r.join("a/cover.jpg"), b"x").unwrap();
     std::os::unix::fs::symlink(r, r.join("a/loop")).unwrap();
     let l = Library::scan(r);
@@ -103,9 +103,35 @@ fn browse_groups_and_album_order() {
     assert_eq!(labels(&l, Some(EntryId::Artists)), ["Ágata", "Zed"]);
     assert_eq!(labels(&l, Some(EntryId::Artist("Zed".into()))), ["First", "Last"]);
     assert_eq!(labels(&l, Some(EntryId::Albums)), ["Al"]);
-    assert_eq!(labels(&l, Some(EntryId::Album("Al".into()))), ["First", "Second", "Last"]);
+    let al = l.browse(Some(&EntryId::Albums)).remove(0).id;
+    assert_eq!(labels(&l, Some(al)), ["First", "Second", "Last"]);
     assert_eq!(labels(&l, Some(EntryId::Songs)), ["First", "Last", "Second", "x"]);
     assert!(labels(&Library::default(), None).is_empty());
+}
+
+#[test]
+fn albums_of_the_same_name_stay_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = |file: &str, title: &str, artist: &str, owner: &str| {
+        let tags = [("title", title), ("artist", artist), ("album", "Hits"), ("album_artist", owner)];
+        song(&dir.path().join(file), &tags[..if owner.is_empty() { 3 } else { 4 }]);
+    };
+    // One album on two discs, another whose guests differ, and one of many artists.
+    track("a/1/1.mp3", "A1", "Ana", "");
+    track("a/2/1.mp3", "A2", "Ana", "");
+    track("b/1.mp3", "B1", "Beto", "Beto");
+    track("b/2.mp3", "B2", "Beto y Carla", "Beto");
+    track("many/1.mp3", "M1", "Dora", "");
+    track("many/2.mp3", "M2", "Eva", "");
+    let l = Library::scan(dir.path());
+    let albums = l.browse(Some(&EntryId::Albums));
+    let mut found: Vec<_> = albums.into_iter().map(|e| (e.label, labels(&l, Some(e.id)))).collect();
+    found.sort();
+    let want = |label: &str, songs: [&str; 2]| (label.to_owned(), songs.map(str::to_owned).to_vec());
+    assert_eq!(
+        found,
+        [want("Hits - Ana", ["A1", "A2"]), want("Hits - Beto", ["B1", "B2"]), want("Hits - many", ["M1", "M2"])]
+    );
 }
 
 #[test]

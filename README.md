@@ -14,7 +14,8 @@ A music player for Linux that looks and works like a real car stereo.
 
 ## Use
 
-Open the AppImage and press the radio's buttons.
+Open the AppImage and press the radio's buttons. To have OneDIN in the
+applications menu, run `packaging/install.sh OneDIN-x86_64.AppImage`.
 
 | Key | |
 |---|---|
@@ -40,6 +41,8 @@ out the format of the animations. The Philips DC480 is drawn after
 [a photograph by Vogler](https://commons.wikimedia.org/wiki/File:Philips_DC480_car_stereo.jpg)
 ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0)). Fonts:
 Michroma, Barlow Condensed, Open Sans, Liberation Sans, Liberation Serif,
-Libertinus Sans and Kalam (SIL OFL).
+Libertinus Sans and Kalam (SIL OFL). WMA and Opus are played by
+[karbon-audio](https://crates.io/crates/karbon-audio) (MIT or Apache-2.0, its
+WMA part LGPL-2.1-or-later).
 
 The code is [GPL-3.0-or-later](LICENSE).

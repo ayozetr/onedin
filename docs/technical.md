@@ -4,7 +4,11 @@
 
 Local files play through OneDIN's own engine: gapless, 32-bit float
 throughout, and not resampled when the output already runs at the file's rate.
-Formats: MP3, AAC/M4A, FLAC, WAV and Ogg Vorbis. WMA is not supported.
+Formats: MP3, AAC/M4A, FLAC, WAV, Ogg Vorbis, Opus and WMA. Symphonia decodes
+them, except Opus and WMA, which go through karbon-audio. Its version is fixed
+in `Cargo.toml` because it is young; the tests compare both with ffmpeg, so run
+them before moving to a newer one. The sound card rests while nothing local
+plays.
 
 Spotify is different: OneDIN only controls the desktop app, which makes the
 sound itself. The equaliser therefore works with local files only. For the level
@@ -12,6 +16,12 @@ meters and the spectrum, OneDIN measures a copy of Spotify's output that
 PipeWire gives it: only while Spotify is the source, only that app, never the
 microphone, and nothing is recorded. This needs WirePlumber. Turning Spotify's
 own volume down also lowers the bars.
+
+## The desktop
+
+OneDIN shows its local track to the desktop (MPRIS), which can also set the
+volume, shuffle and repeat. Only one OneDIN runs at a time; opening it again
+brings the first one to the front.
 
 ## Discs
 
@@ -29,7 +39,10 @@ Rust for the program, Slint for the interface, Python to generate the artwork.
 Needs Rust and the development files of PipeWire, ALSA and fontconfig.
 
     cargo build --release
-    packaging/appimage.sh target/release/onedin path/to/appimagetool OneDIN-x86_64.AppImage
+    packaging/appimage.sh target/release/onedin appimagetool runtime-x86_64 OneDIN-x86_64.AppImage
+
+`.github/workflows/ci.yml` says which versions of appimagetool and of the
+AppImage runtime are used, and checks them.
 
 ## Artwork
 

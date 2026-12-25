@@ -1,4 +1,4 @@
-use super::{CHANNELS, Dsp, Shared, Spectrum, volume_gain};
+use super::{Blinker, CHANNELS, Dsp, Shared, Spectrum, volume_gain};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 
@@ -13,6 +13,7 @@ pub struct Mixer {
     /// The next sample of it; at the end when silent.
     click_at: usize,
     clicks: u32,
+    blinker: Blinker,
 }
 
 /// A light tick as the catch gives, then the duller knock of plastic on plastic.
@@ -41,7 +42,16 @@ impl Mixer {
         let dsp = Dsp::new(rate, shared.tone(), 0.0);
         let click = click(rate);
         let clicks = shared.clicks.load(Relaxed);
-        Self { shared, ring, dsp, spectrum: Spectrum::new(rate), click_at: click.len(), click, clicks }
+        Self {
+            shared,
+            ring,
+            dsp,
+            spectrum: Spectrum::new(rate),
+            click_at: click.len(),
+            click,
+            clicks,
+            blinker: Blinker::new(rate),
+        }
     }
 
     /// Fills `out` with interleaved stereo.
@@ -72,6 +82,8 @@ impl Mixer {
             frame.iter_mut().for_each(|s| *s = (*s + sample * gain).clamp(-1.0, 1.0));
         }
         self.click_at = (self.click_at + out.len() / CHANNELS).min(self.click.len());
+        let hazard = (self.shared.hazard.load(Relaxed), self.shared.hazard_volume.load(Relaxed) as u8);
+        self.shared.lit.store(self.blinker.render(hazard.0, hazard.1, out), Relaxed);
         if flushing && (silent || self.dsp.gain() == 0.0 || self.ring.is_empty()) {
             if let Ok(rest) = self.ring.read_chunk(self.ring.slots()) {
                 rest.commit_all();

@@ -1,5 +1,6 @@
 //! Local playback. Two halves meet at a lock-free ring buffer: the [`Feeder`]
 //! decodes on a normal thread, the [`Mixer`] runs inside the audio callback.
+mod blinker;
 mod decode;
 mod dsp;
 mod engine;
@@ -9,6 +10,7 @@ mod listener;
 mod mixer;
 mod resample;
 
+pub use blinker::Blinker;
 pub use decode::{AudioError, FileReader};
 pub use dsp::{Dsp, Spectrum, Tone, volume_gain};
 pub use engine::Engine;
@@ -41,6 +43,10 @@ pub struct Shared {
     bands: [AtomicU32; BANDS],
     /// Counts the clicks asked for.
     clicks: AtomicU32,
+    hazard: AtomicBool,
+    hazard_volume: AtomicU32,
+    /// The hazard lamp is lit at this moment.
+    lit: AtomicBool,
 }
 
 impl Default for Shared {
@@ -56,6 +62,9 @@ impl Default for Shared {
             levels: Default::default(),
             bands: Default::default(),
             clicks: AtomicU32::new(0),
+            hazard: AtomicBool::new(false),
+            hazard_volume: AtomicU32::new(0),
+            lit: AtomicBool::new(false),
         }
     }
 }
@@ -82,6 +91,16 @@ impl Shared {
     /// Plays the sound of a faceplate snapping in, over whatever plays.
     pub fn click(&self) {
         self.clicks.fetch_add(1, Relaxed);
+    }
+
+    /// The hazard lights, heard over whatever plays.
+    pub fn set_hazard(&self, on: bool, volume: u8) {
+        self.hazard_volume.store(volume.into(), Relaxed);
+        self.hazard.store(on, Relaxed);
+    }
+
+    pub fn hazard_lit(&self) -> bool {
+        self.lit.load(Relaxed)
     }
 
     fn tone(&self) -> Tone {

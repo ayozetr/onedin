@@ -484,7 +484,7 @@ fn the_click_is_heard_while_paused_at_any_volume() {
 
 #[test]
 fn the_hazard_lights_tick_evenly_over_the_music() {
-    let half = 19_200;
+    let half = 18_000;
     for block in [512, 1000] {
         let mut rig = Rig::new();
         rig.shared.set_playing(false);

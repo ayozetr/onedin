@@ -7,7 +7,7 @@ const SOUND: &[u8] = include_bytes!("../../assets/sounds/blinker.wav");
 const HEADER: usize = 44;
 const SOUND_RATE: u32 = 44_100;
 /// From one click to the other.
-pub const HALF: Duration = Duration::from_millis(400);
+pub const HALF: Duration = Duration::from_millis(375);
 
 /// Repeats the two clicks for as long as the hazard lights are on.
 pub struct Blinker {

@@ -24,7 +24,7 @@ toml = "1"
 zbus = "5"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-rfd = "0.17"
+rfd = "0.18"
 slint = { version = "1.19", features = ["unstable-winit-030"] }
 
 [build-dependencies]

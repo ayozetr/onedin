@@ -38,6 +38,9 @@ export component DiscChange inherits Rectangle {
         Rectangle { width: 100%; height: 100%; background: #05070c; opacity: root.gloom * 0.6; }
         Rectangle {
             width: 100%; height: 100%;
+            // Without the frame around it, which stays where it is.
+            border-radius: (root.model == 1 ? 56 : 35) * root.u;
+            clip: true;
             transform-origin: { x: self.width / 2, y: self.height };
             transform-scale-y: 1 - 0.80 * root.open;
             Image {
@@ -47,6 +50,12 @@ export component DiscChange inherits Rectangle {
             Rectangle { width: 100%; height: 100%; background: #05070c; opacity: max(root.gloom, 0.45 * root.open); }
             // Lying down, its far end is the darkest.
             Rectangle { width: 100%; height: 100%; background: @linear-gradient(180deg, #000000d0, #00000000 70%); opacity: root.open; }
+        }
+        // Its upper edge catches the light.
+        Rectangle {
+            x: 20 * root.u; y: parent.height * 0.80 * root.open; width: parent.width - 40 * root.u; height: max(1px, 3 * root.u);
+            background: @linear-gradient(90deg, #5c5f6400, #9da0a5 12%, #9da0a5 88%, #5c5f6400);
+            opacity: root.open * (1 - root.gloom);
         }
         // It keeps the light from the foot of what is behind.
         Rectangle {
@@ -93,11 +102,11 @@ export component DiscChange inherits Rectangle {
         }
         Shade { x: disc.x; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); gloom: root.gloom * 0.7; }
         // The slot's lip leaves it in the dark where it goes in, the more the nearer.
-        for tall in [3, 6, 10, 15, 21, 28]: Rectangle {
-            x: disc.x; y: 0; width: disc.width; height: tall * root.u;
+        for i in 15: Rectangle {
+            x: disc.x; y: 0; width: disc.width; height: 2 * (i + 1) * root.u;
             clip: true;
             visible: root.gone > 0;
-            Image { x: 0; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); colorize: #000000; opacity: 0.27; }
+            Image { x: 0; y: disc.y; width: disc.width; height: disc.height; source: @image-url("disc/disc.png"); colorize: #000000; opacity: 0.11; }
         }
     }
 }

@@ -9,6 +9,10 @@ updates:
       minor:
         update-types: [minor, patch]
         exclude-patterns: ["karbon-audio*"]
+    ignore:
+      # Slint still needs version 5; with another one the app would carry both.
+      - dependency-name: zbus
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:

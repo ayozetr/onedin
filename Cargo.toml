@@ -18,7 +18,7 @@ pipewire = "0.10"
 rtrb = "0.4"
 lofty = "0.26"
 # Young, so its version is fixed: every update is tried first.
-karbon-audio = { version = "=0.3.7", default-features = false, features = ["wma"] }
+karbon-audio = { version = "=0.3.12", default-features = false, features = ["wma"] }
 notify = "9"
 toml = "1"
 zbus = "5"

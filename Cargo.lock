@@ -2559,18 +2559,18 @@ dependencies = [
 
 [[package]]
 name = "karbon-audio"
-version = "0.3.7"
+version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1c05b82741031bc46cf4461d3e9a109fe682df49b9b2b0a76441c67521e714e"
+checksum = "39d1edc610c0ad76f1fac79869619b00afbd337289d0c797b09e1516d2e75867"
 dependencies = [
  "karbon-audio-lgpl",
 ]
 
 [[package]]
 name = "karbon-audio-lgpl"
-version = "0.3.7"
+version = "0.3.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "886a5530f641c981c301c6dcdd90696a1a37189c2bce13ae705493626de13380"
+checksum = "c092f5833339c678169353eeea4eb603731d8a5eb9585c081eee75c90383e0a8"
 
 [[package]]
 name = "keyboard-types"
